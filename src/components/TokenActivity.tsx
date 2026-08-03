@@ -37,6 +37,11 @@ function tradeLabel(kind: string) {
   return kind === 'burn' ? '🔥 BURN' : kind.toUpperCase()
 }
 
+function openTransaction(tx: string) {
+  const transactionWindow = window.open(`${EXPLORER}/tx/${tx}`, '_blank', 'noopener,noreferrer')
+  if (transactionWindow) transactionWindow.opener = null
+}
+
 // Floating trader summary (mirrors the hover card in the reference terminal).
 function TraderCard({ s, x, y, symbol, now }: { s: TraderStat; x: number; y: number; symbol: string; now: number }) {
   const left = Math.min(x + 16, (typeof window !== 'undefined' ? window.innerWidth : 1200) - 268)
@@ -194,7 +199,17 @@ export function TokenActivity({
                   return (
                     <tr
                       key={t.tx + t.logIndex}
-                      className="border-b border-hood-line/40 last:border-0 transition-colors hover:bg-hood-green/5"
+                      role="link"
+                      tabIndex={0}
+                      aria-label={`View ${t.kind} transaction on Etherscan`}
+                      onClick={() => openTransaction(t.tx)}
+                      onKeyDown={(event) => {
+                        if (event.key === 'Enter' || event.key === ' ') {
+                          event.preventDefault()
+                          openTransaction(t.tx)
+                        }
+                      }}
+                      className="cursor-pointer border-b border-hood-line/40 last:border-0 transition-colors hover:bg-hood-green/5 focus-visible:bg-hood-green/5 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-hood-green/40"
                     >
                       <td className="px-3 py-2">
                         <span className={`font-mono text-xs font-bold ${t.kind === 'buy' ? 'text-up' : t.kind === 'sell' ? 'text-down' : 'text-amber-400'}`}>
@@ -207,13 +222,13 @@ export function TokenActivity({
                       <td className="px-3 py-2" onMouseMove={(e) => s && setHover({ s, x: e.clientX, y: e.clientY })} onMouseLeave={() => setHover(undefined)}>
                         {t.trader ? (
                           <div className="flex items-center gap-2">
-                            <a href={`${EXPLORER}/address/${t.trader}`} target="_blank" rel="noreferrer" className="font-mono text-xs hover:text-hood-accent">{shortAddr(t.trader)}</a>
-                            <button onClick={() => filterTrader(t.trader!)} title="filter this trader's txns" className="text-hood-faint hover:text-hood-accent transition-colors"><Funnel /></button>
+                            <a onClick={(event) => event.stopPropagation()} href={`${EXPLORER}/address/${t.trader}`} target="_blank" rel="noreferrer" className="font-mono text-xs hover:text-hood-accent">{shortAddr(t.trader)}</a>
+                            <button onClick={(event) => { event.stopPropagation(); filterTrader(t.trader!) }} title="filter this trader's txns" className="text-hood-faint hover:text-hood-accent transition-colors"><Funnel /></button>
                           </div>
                         ) : <span className="terminal-chip">protocol</span>}
                       </td>
                       <td className="px-3 py-2 text-right">
-                        <a href={`${EXPLORER}/tx/${t.tx}`} target="_blank" rel="noreferrer" className="terminal-chip tnum hover:text-hood-accent">{ago(Math.max(0, Math.round((now - t.ts) / 1000)))}</a>
+                        <span className="terminal-chip tnum">{ago(Math.max(0, Math.round((now - t.ts) / 1000)))}</span>
                       </td>
                     </tr>
                   )

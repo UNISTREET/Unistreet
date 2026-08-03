@@ -1,0 +1,126 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+  color-scheme: dark;
+  --hood-green: 196 48 43;
+  --hood-green-bright: 224 83 74;
+  --hood-green-deep: 142 31 27;
+  --hood-accent: 226 92 80;
+  --hood-red: 224 78 68;
+  --hood-bg: 11 10 9;
+  --hood-panel: 20 17 15;
+  --hood-card: 25 21 18;
+  --hood-line: 46 39 33;
+  --hood-dim: 168 158 146;
+  --hood-faint: 108 100 90;
+  --hood-ink: 242 237 227;
+  --hood-cream: 242 237 227;
+  --chart-up: 60 172 112;
+  --chart-down: 224 78 68;
+  --grid-alpha: 0.018;
+  --scroll-thumb: #2e2620;
+  --scroll-thumb-hover: #3d332b;
+}
+
+:root[data-theme='light'] {
+  color-scheme: light;
+  --hood-green: 176 38 34;
+  --hood-green-bright: 196 48 43;
+  --hood-green-deep: 138 28 25;
+  --hood-accent: 176 38 34;
+  --hood-red: 196 44 40;
+  --hood-bg: 245 242 235;
+  --hood-panel: 255 253 249;
+  --hood-card: 255 253 249;
+  --hood-line: 226 220 209;
+  --hood-dim: 96 88 78;
+  --hood-faint: 150 142 130;
+  --hood-ink: 24 20 16;
+  --hood-cream: 24 20 16;
+  --chart-up: 22 130 76;
+  --chart-down: 196 44 40;
+  --grid-alpha: 0.035;
+  --scroll-thumb: #d8d2c6;
+  --scroll-thumb-hover: #c6bfb0;
+}
+
+body {
+  @apply bg-hood-bg text-hood-ink font-sans antialiased;
+  background-image:
+    radial-gradient(ellipse 80% 50% at 50% -10%, rgba(196, 48, 43, 0.07), transparent),
+    linear-gradient(rgba(196, 48, 43, var(--grid-alpha)) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(196, 48, 43, var(--grid-alpha)) 1px, transparent 1px);
+  background-size: 100% 100%, 44px 44px, 44px 44px;
+  background-attachment: fixed;
+}
+
+::selection {
+  background: rgba(196, 48, 43, 0.4);
+  color: #f2ede3;
+}
+
+* {
+  scrollbar-width: thin;
+  scrollbar-color: var(--scroll-thumb) transparent;
+}
+*::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+*::-webkit-scrollbar-thumb {
+  background: var(--scroll-thumb);
+  border-radius: 8px;
+}
+*::-webkit-scrollbar-thumb:hover {
+  background: var(--scroll-thumb-hover);
+}
+
+@layer components {
+  .panel {
+    @apply bg-hood-card/90 border border-hood-line rounded-2xl;
+  }
+  .terminal-chip {
+    @apply font-mono text-[11px] tracking-wider uppercase text-hood-dim;
+  }
+  .btn-primary {
+    @apply bg-gradient-to-br from-hood-green to-hood-greenDeep text-hood-cream font-bold rounded-full px-5 py-2.5
+      hover:from-hood-greenBright hover:to-hood-green hover:shadow-glowSm transition-all
+      disabled:opacity-40 disabled:pointer-events-none;
+  }
+  .text-lime-gradient {
+    @apply bg-gradient-to-r from-hood-greenBright via-hood-green to-hood-greenDeep bg-clip-text text-transparent;
+  }
+  .font-display {
+    font-family: 'Playfair Display', Georgia, 'Times New Roman', serif;
+  }
+  .btn-ghost {
+    @apply border border-hood-line text-hood-ink font-semibold rounded-full px-5 py-2.5
+      hover:border-hood-green hover:text-hood-accent transition-all
+      disabled:opacity-40 disabled:pointer-events-none;
+  }
+  .input-amount {
+    @apply bg-transparent text-3xl font-bold outline-none w-full placeholder:text-hood-faint font-mono;
+  }
+  .launch-shell {
+    @apply max-w-4xl mx-auto pb-10;
+  }
+  .launch-hero {
+    @apply relative overflow-hidden rounded-[2rem] border border-hood-line bg-hood-card/70 px-6 py-8 sm:px-10 sm:py-12 mb-5;
+    background-image: radial-gradient(circle at 85% 0%, rgba(196, 48, 43, 0.18), transparent 42%);
+  }
+  .launch-card {
+    @apply panel p-5 sm:p-7 mb-4 shadow-[0_18px_60px_rgba(0,0,0,0.10)];
+  }
+  .launch-field {
+    @apply w-full min-h-12 bg-hood-panel border border-hood-line rounded-2xl px-4 py-3 text-sm font-mono text-hood-ink outline-none transition-all placeholder:text-hood-faint focus:border-hood-green focus:ring-4 focus:ring-hood-green/10 disabled:cursor-not-allowed;
+  }
+  .launch-submit {
+    @apply min-h-14 text-base shadow-glowSm;
+  }
+}
+
+.tnum {
+  font-variant-numeric: tabular-nums;
+}

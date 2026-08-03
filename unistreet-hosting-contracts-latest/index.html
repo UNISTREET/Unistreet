@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <script>
+      (function () {
+        try {
+          var t = localStorage.getItem('unistreet:theme')
+          if (t !== 'light' && t !== 'dark') {
+            t = window.matchMedia && window.matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark'
+          }
+          document.documentElement.setAttribute('data-theme', t)
+        } catch (e) {
+          document.documentElement.setAttribute('data-theme', 'dark')
+        }
+      })()
+    </script>
+    <link rel="icon" type="image/png" href="/logo.png" />
+    <link rel="apple-touch-icon" href="/logo.png" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="description" content="Trade tokenized US stocks on Ethereum. Permissionless, onchain, powered by Ondo assets." />
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="unistreet" />
+    <meta property="og:title" content="unistreet · Tokenized US Stocks on Ethereum" />
+    <meta property="og:description" content="Trade tokenized US stocks on Ethereum. Permissionless, onchain, powered by Ondo assets." />
+    <meta name="twitter:card" content="summary" />
+    <meta name="twitter:title" content="unistreet · Tokenized US Stocks on Ethereum" />
+    <meta name="twitter:description" content="Trade tokenized US stocks on Ethereum. Permissionless, onchain." />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600;700&family=Playfair+Display:wght@600;700;800;900&display=swap"
+      rel="stylesheet"
+    />
+    <title>unistreet · Tokenized US Stocks on Ethereum</title>
+    <script type="module" crossorigin src="/assets/index-CkT-CcPE.js"></script>
+    <link rel="stylesheet" crossorigin href="/assets/index-BTutufX0.css">
+  </head>
+  <body>
+    <div id="root"></div>
+  </body>
+</html>

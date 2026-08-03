@@ -6,7 +6,7 @@
 
 <p align="center">
   <strong>Markets without the middlemen.</strong><br />
-  A permissionless, non-custodial terminal for tokenized markets and community launches on Ethereum.
+Trade and manage assets, or launch tokens paired with stocks.
 </p>
 
 <p align="center">

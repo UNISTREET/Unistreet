@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import { useNavigate } from 'react-router-dom'
 import { parseUnits, zeroAddress, type Address, type Hex } from 'viem'
@@ -7,9 +7,11 @@ import { compressImage } from '../lib/upload'
 import { erc20Abi } from '../abi/erc20'
 import { planSeed, buildPreRoute, previewLaunch } from '../lib/v4launch'
 import { DEFAULT_FEE, DEFAULT_TICK_SPACING } from '../config/launchV4'
-import { getFactoryAddress, launchpadAutoAbi } from '../config/launchpad'
-import { PAIR_ASSETS, PAIR_BY_KEY, USDC } from '../config/ondo'
+import { getFactoryAddress, getV2FactoryAddress, launchpadV2Abi } from '../config/launchpad'
+import { PAIR_ASSETS, PAIR_BY_KEY, USDC, type PairAsset } from '../config/ondo'
 import { V3_FACTORY, V3_FEE_TIERS } from '../config/uniswapEth'
+import { useV2Pairs } from '../hooks/useV2Pairs'
+import { useTokenPrices } from '../hooks/useTokenPrices'
 import { useDexPrices } from '../hooks/useDexPrices'
 import { useEthPrice } from '../hooks/useEthPrice'
 import type { Launch as LaunchRecord } from '../hooks/useLaunches'
@@ -78,20 +80,43 @@ export default function Launch() {
     }
   }
 
-  const factory = getFactoryAddress()
-  const pairAsset = PAIR_BY_KEY[pair]
   const ethPrice = useEthPrice().data
-  const usdOf = (key: string) => (key === 'USDC' ? 1 : key === 'ETH' ? ethPrice : prices.data?.[key]?.price)
-  const pairedUsd = usdOf(pair)
+  // Ondo stocks (+ ETH/USDC) always launch through the proven auto-distribute factory — untouched.
+  // Only what the admin ADDED to the V2 registry (WBTC/DOGE/SHIB/PEPE…) launches through the V2 factory.
+  const KNOWN_ADDRS = useMemo(() => new Set(PAIR_ASSETS.map((p) => p.token.toLowerCase())), [])
+  const pairsQ = useV2Pairs()
+  const registryExtra = useMemo(() => (pairsQ.data ?? []).filter((p) => !KNOWN_ADDRS.has(p.token.toLowerCase())), [pairsQ.data, KNOWN_ADDRS])
+  const allPairs = useMemo(() => [...PAIR_ASSETS, ...registryExtra], [registryExtra])
+  const pairByKey = useMemo(() => Object.fromEntries(allPairs.map((p) => [p.key, p])), [allPairs])
+  const pairAsset: PairAsset = pairByKey[pair] ?? PAIR_BY_KEY['ETH']
+  const pairPrices = useTokenPrices(registryExtra.map((p) => p.token))
+
+  useEffect(() => {
+    if (!pairByKey[pair]) setPair('ETH')
+  }, [pairByKey, pair])
+
+  // Route each launch to the right (unchanged) factory. Both factories share an identical launch/
+  // predict signature, so one ABI encodes for either — only the target address changes.
+  const isV2Only = !KNOWN_ADDRS.has(pairAsset.token.toLowerCase())
+  const factory = isV2Only ? getV2FactoryAddress() : getFactoryAddress()
+
+  const usdOfAsset = (a?: PairAsset): number | undefined => {
+    if (!a) return undefined
+    if (a.native) return ethPrice
+    if (a.token.toLowerCase() === USDC.address.toLowerCase()) return 1
+    return pairPrices.data?.[a.token.toLowerCase()] ?? prices.data?.[a.key]?.price
+  }
+  const pairedUsd = usdOfAsset(pairAsset)
 
   // The dev may pay their initial buy with ETH, USDC, or the paired asset itself.
   const payOptions = useMemo(() => {
-    const base = [PAIR_BY_KEY['ETH'], PAIR_BY_KEY['USDC']]
-    if (pair !== 'ETH' && pair !== 'USDC') base.push(pairAsset)
+    const base: PairAsset[] = [PAIR_BY_KEY['ETH'], PAIR_BY_KEY['USDC']]
+    const t = pairAsset.token.toLowerCase()
+    if (t !== PAIR_BY_KEY['ETH'].token.toLowerCase() && t !== PAIR_BY_KEY['USDC'].token.toLowerCase()) base.push(pairAsset)
     return base.filter((o, i, arr) => arr.findIndex((x) => x.key === o.key) === i)
-  }, [pair, pairAsset])
+  }, [pairAsset])
   const payAsset = payOptions.find((o) => o.key === payWith) ?? payOptions[0]
-  const payUsd = usdOf(payAsset.key)
+  const payUsd = usdOfAsset(payAsset)
 
   const supplyNum = Number(supply || '0')
   const startPriceUsd = supplyNum > 0 ? marketCap / supplyNum : 0
@@ -160,7 +185,7 @@ export default function Launch() {
       const saltBytes = crypto.getRandomValues(new Uint8Array(32))
       const salt = ('0x' + Array.from(saltBytes, (b) => b.toString(16).padStart(2, '0')).join('')) as Hex
       const predicted = (await publicClient.readContract({
-        address: factory, abi: launchpadAutoAbi, functionName: 'predict', args: [salt],
+        address: factory, abi: launchpadV2Abi, functionName: 'predict', args: [salt],
       })) as Address
 
       const supplyWei = parseUnits(supply, 18)
@@ -232,7 +257,7 @@ export default function Launch() {
       }
 
       const hash = await walletClient.writeContract({
-        address: factory, abi: launchpadAutoAbi, functionName: 'launch',
+        address: factory, abi: launchpadV2Abi, functionName: 'launch',
         args: [params, plan.initCalldata, plan.modifyCalldata, sb], value,
       })
       await publicClient.waitForTransactionReceipt({ hash })
@@ -315,12 +340,13 @@ export default function Launch() {
         <div className="terminal-chip mb-3">2 · market &amp; liquidity</div>
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
           <div>
-            <div className="terminal-chip mb-1">pair against</div>
+            <div className="terminal-chip mb-1">pair against{registryExtra.length ? ` · +${registryExtra.length} approved` : ''}</div>
             <select value={pair} onChange={(e) => setPair(e.target.value)} className={field}>
-              {PAIR_ASSETS.map((p) => (
-                <option key={p.key} value={p.key}>{p.ticker} · {p.name}</option>
+              {allPairs.map((p) => (
+                <option key={p.key} value={p.key}>{p.ticker}{p.name && p.name !== p.ticker ? ` · ${p.name}` : ''}</option>
               ))}
             </select>
+            <div className="terminal-chip mt-1 text-hood-faint">{isV2Only ? 'via v2 launcher' : 'via auto-distribute launcher'}</div>
           </div>
           <div>
             <div className="terminal-chip mb-1">dev initial buy — pay with</div>

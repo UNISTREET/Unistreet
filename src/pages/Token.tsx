@@ -348,17 +348,23 @@ function TokenView({ launch }: { launch: Launch }) {
       </nav>
 
       <div className="grid grid-cols-1 items-start gap-4 lg:grid-cols-3">
-        {/* chart */}
-        <div id="chart" className="panel scroll-mt-28 p-3 sm:p-4 lg:col-span-2 lg:col-start-1 lg:row-start-1">
-          <div className="mb-2 flex items-center justify-between gap-3">
-            <div className="terminal-chip">PRICE CHART</div>
-            <div className="font-mono text-[9px] uppercase tracking-wider text-hood-faint">{launch.symbol}/{pairedTicker} · ONCHAIN</div>
+        <div className="space-y-4 lg:col-span-2 lg:col-start-1 lg:row-start-1">
+          {/* chart */}
+          <div id="chart" className="panel scroll-mt-28 p-3 sm:p-4">
+            <div className="mb-2 flex items-center justify-between gap-3">
+              <div className="terminal-chip">PRICE CHART</div>
+              <div className="font-mono text-[9px] uppercase tracking-wider text-hood-faint">{launch.symbol}/{pairedTicker} · ONCHAIN</div>
+            </div>
+            <PriceChart series={chart.data?.series ?? []} fallbackPriceUsd={priceUsd} label={launch.symbol} totalSupply={chart.data?.totalSupply} />
           </div>
-          <PriceChart series={chart.data?.series ?? []} fallbackPriceUsd={priceUsd} label={launch.symbol} totalSupply={chart.data?.totalSupply} />
+
+          <div id="activity" className="scroll-mt-28">
+            <TokenActivity data={market.data} isLoading={market.isLoading} isError={market.isError} now={now} symbol={launch.symbol} />
+          </div>
         </div>
 
         {/* swap */}
-        <div id="trade" className="scroll-mt-28 lg:col-start-3 lg:row-span-2 lg:row-start-1 lg:self-start">
+        <div id="trade" className="scroll-mt-28 lg:col-start-3 lg:row-start-1 lg:self-start">
           <div className="panel p-4 shadow-glow sm:p-5">
             <div className="grid grid-cols-2 gap-1 bg-hood-panel border border-hood-line rounded-full p-1 mb-3">
               {(['buy', 'sell'] as const).map((m) => (
@@ -489,11 +495,6 @@ function TokenView({ launch }: { launch: Launch }) {
             )}
           </div>
 
-        </div>
-
-        {/* activity */}
-        <div id="activity" className="scroll-mt-28 lg:col-span-2 lg:col-start-1 lg:row-start-2">
-        <TokenActivity data={market.data} isLoading={market.isLoading} isError={market.isError} now={now} symbol={launch.symbol} />
         </div>
       </div>
     </div>

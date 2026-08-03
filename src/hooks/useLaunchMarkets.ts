@@ -7,10 +7,17 @@ import { STATE_VIEW } from '../config/launchV4'
 import { ONDO_ASSETS, USDC, WETH } from '../config/ondo'
 import { poolIdFor, poolKeyFor, tokenPriceInPaired } from '../lib/pool'
 import { useDexPrices } from './useDexPrices'
+import { useTokenPrices } from './useTokenPrices'
 import { useEthPrice } from './useEthPrice'
 import type { Launch } from './useLaunches'
 
 const ondoByToken = Object.fromEntries(ONDO_ASSETS.map((a) => [a.token.toLowerCase(), a]))
+const CURATED = new Set([WETH.toLowerCase(), USDC.address.toLowerCase(), ...ONDO_ASSETS.map((a) => a.token.toLowerCase())])
+
+const metaAbi = [
+  { type: 'function', name: 'symbol', stateMutability: 'view', inputs: [], outputs: [{ type: 'string' }] },
+  { type: 'function', name: 'decimals', stateMutability: 'view', inputs: [], outputs: [{ type: 'uint8' }] },
+] as const
 
 export interface LaunchMarket {
   priceUsd?: number
@@ -35,6 +42,33 @@ export function useLaunchMarkets(launches: Launch[]): Record<string, LaunchMarke
   const prices = useDexPrices()
   const ethPrice = useEthPrice().data
 
+  // Paired assets outside the curated set (WETH/USDC/Ondo) — e.g. tokens paired against PEPE/SHIB/WBTC
+  // via the V2 registry. Price them by address (DexScreener) and read their symbol/decimals on-chain.
+  const extraPaired = useMemo(
+    () => [...new Set(launches.map((l) => l.pairedStock.toLowerCase()).filter((a) => !CURATED.has(a)))] as Address[],
+    [launches],
+  )
+  const extraPrices = useTokenPrices(extraPaired)
+  const metaReads = useReadContracts({
+    contracts: extraPaired.flatMap((a) => [
+      { address: a, abi: metaAbi, functionName: 'symbol' as const },
+      { address: a, abi: metaAbi, functionName: 'decimals' as const },
+    ]),
+    query: { enabled: extraPaired.length > 0, staleTime: 300_000 },
+  })
+  const extraMeta = useMemo(() => {
+    const m: Record<string, { ticker: string; decimals: number }> = {}
+    extraPaired.forEach((a, i) => {
+      const s = metaReads.data?.[i * 2]
+      const d = metaReads.data?.[i * 2 + 1]
+      m[a] = {
+        ticker: s?.status === 'success' ? String(s.result) : `${a.slice(0, 6)}…`,
+        decimals: d?.status === 'success' ? Number(d.result) : 18,
+      }
+    })
+    return m
+  }, [extraPaired, metaReads.data])
+
   const contracts = useMemo(
     () =>
       launches.flatMap((l) => {
@@ -56,7 +90,16 @@ export function useLaunchMarkets(launches: Launch[]): Record<string, LaunchMarke
       if (a === WETH.toLowerCase()) return ethPrice
       if (a === USDC.address.toLowerCase()) return 1
       const o = ondoByToken[a]
-      return o ? prices.data?.[o.symbol]?.price : undefined
+      if (o) return prices.data?.[o.symbol]?.price
+      return extraPrices.data?.[a]
+    }
+    const infoOf = (paired: Address) => {
+      const a = paired.toLowerCase()
+      if (a === WETH.toLowerCase()) return { ticker: 'ETH', decimals: 18 }
+      if (a === USDC.address.toLowerCase()) return { ticker: 'USDC', decimals: 6 }
+      const o = ondoByToken[a]
+      if (o) return { ticker: o.ticker, decimals: 18 }
+      return extraMeta[a] ?? { ticker: '?', decimals: 18 }
     }
 
     const map: Record<string, LaunchMarket> = {}
@@ -64,7 +107,7 @@ export function useLaunchMarkets(launches: Launch[]): Record<string, LaunchMarke
       const slot0 = reads.data?.[i * 3]?.result as readonly [bigint, number, number, number] | undefined
       const liquidity = reads.data?.[i * 3 + 1]?.result as bigint | undefined
       const supply = reads.data?.[i * 3 + 2]?.result as bigint | undefined
-      const info = pairedInfo(l.pairedStock)
+      const info = infoOf(l.pairedStock)
       const pu = pairedUsdOf(l.pairedStock)
 
       let priceInPaired: number | undefined
@@ -84,5 +127,5 @@ export function useLaunchMarkets(launches: Launch[]): Record<string, LaunchMarke
       }
     })
     return map
-  }, [launches, reads.data, prices.data, ethPrice])
+  }, [launches, reads.data, prices.data, ethPrice, extraPrices.data, extraMeta])
 }

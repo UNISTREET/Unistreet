@@ -12,6 +12,7 @@ import { useLaunchMarkets } from '../hooks/useLaunchMarkets'
 import { useLaunchPrices } from '../hooks/useLaunchPrices'
 import { useEthPrice } from '../hooks/useEthPrice'
 import { useTokenMarket } from '../hooks/useTokenMarket'
+import { usePoolChart } from '../hooks/usePoolChart'
 import { TokenActivity } from '../components/TokenActivity'
 import { PriceChart } from '../components/PriceChart'
 import { quoteV4ExactIn, buildV4Swap } from '../lib/pool'
@@ -81,6 +82,7 @@ function TokenView({ launch }: { launch: Launch }) {
   const price = prices[launch.address.toLowerCase()]
   const ethUsd = useEthPrice().data
   const pairedDec = mkt?.pairedDecimals ?? 18
+  const chart = usePoolChart(launch.address, launch.pairedStock, pairedDec, mkt?.pairedUsd)
   const market = useTokenMarket(launch.address, launch.pairedStock, pairedDec, mkt?.pairedUsd, price?.priceUsd ?? mkt?.priceUsd)
 
   const rewards = useReadContracts({
@@ -173,7 +175,7 @@ function TokenView({ launch }: { launch: Launch }) {
   })
   const outHuman = quoteQuery.data ?? 0
 
-  const change = price?.change24h ?? market.data?.change24h
+  const change = price?.change24h ?? chart.data?.change24h
   const priceUsd = price?.priceUsd ?? mkt?.priceUsd
   const fdv = price?.fdv ?? mkt?.fdv
   const poolCreatedAt = market.data?.poolCreatedAt ?? launch.createdAt
@@ -352,7 +354,7 @@ function TokenView({ launch }: { launch: Launch }) {
             <div className="terminal-chip">PRICE CHART</div>
             <div className="font-mono text-[9px] uppercase tracking-wider text-hood-faint">{launch.symbol}/{pairedTicker} · ONCHAIN</div>
           </div>
-          <PriceChart series={market.data?.series ?? []} fallbackPriceUsd={priceUsd} label={`${launch.symbol}/${pairedTicker}`} />
+          <PriceChart series={chart.data?.series ?? []} fallbackPriceUsd={priceUsd} label={launch.symbol} totalSupply={chart.data?.totalSupply} />
         </div>
 
         {/* swap */}

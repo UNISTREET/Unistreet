@@ -74,7 +74,7 @@ export interface TraderStat {
 }
 
 export interface TokenMarket {
-  series: { t: number; priceUsd?: number }[]
+  series: { t: number; ts: number; priceUsd?: number; volumeUsd?: number }[]
   txns: TxnRow[]
   holders: HolderRow[]
   holderCount: number
@@ -104,13 +104,13 @@ export function useTokenMarket(
   const queryKey = ['token-market', token, paired] as const
   const invalidate = () => void queryClient.invalidateQueries({ queryKey })
 
-  useWatchContractEvent({ address: POOL_MANAGER, abi: [swapEvent], eventName: 'Swap', args: { id }, enabled: Boolean(publicClient), pollingInterval: 12_000, onLogs: invalidate })
-  useWatchContractEvent({ address: token, abi: [transferEvent], eventName: 'Transfer', enabled: Boolean(publicClient), pollingInterval: 12_000, onLogs: invalidate })
+  useWatchContractEvent({ address: POOL_MANAGER, abi: [swapEvent], eventName: 'Swap', args: { id }, enabled: Boolean(publicClient), pollingInterval: 25_000, onLogs: invalidate })
+  useWatchContractEvent({ address: token, abi: [transferEvent], eventName: 'Transfer', enabled: Boolean(publicClient), pollingInterval: 25_000, onLogs: invalidate })
 
   return useQuery({
     queryKey,
     enabled: Boolean(publicClient),
-    refetchInterval: 45_000,
+    refetchInterval: 60_000,
     placeholderData: keepPreviousData,
     retry: 1,
     queryFn: async (): Promise<TokenMarket> => {
@@ -120,15 +120,19 @@ export function useTokenMarket(
       const nowMs = Date.now()
       const tsOf = (b: bigint) => nowMs - Number(latest - b) * 12_000
 
-      // 1) swaps → price series
+      // 1) swaps → price series (+ per-swap USD volume and a real timestamp for the chart)
+      const tokenIsC0 = key.currency0.toLowerCase() === token.toLowerCase()
       const swapLogs = (await fetchLogsWindow(latest, LOOKBACK, CHUNK, (from, to) =>
         publicClient.getLogs({ address: POOL_MANAGER, event: swapEvent, args: { id }, fromBlock: from, toBlock: to }),
       )).sort((x, y) => Number(x.blockNumber - y.blockNumber))
-      const series: { t: number; priceUsd?: number }[] = []
+      const series: { t: number; ts: number; priceUsd?: number; volumeUsd?: number }[] = []
       for (const l of swapLogs) {
-        const a = l.args as { sqrtPriceX96: bigint }
+        const a = l.args as { amount0: bigint; amount1: bigint; sqrtPriceX96: bigint }
         const priceInPaired = tokenPriceInPaired(a.sqrtPriceX96, token, paired, 18, pairedDecimals)
-        series.push({ t: Number(l.blockNumber), priceUsd: pairedUsd !== undefined ? priceInPaired * pairedUsd : undefined })
+        const priceUsd = pairedUsd !== undefined ? priceInPaired * pairedUsd : undefined
+        const tokRaw = tokenIsC0 ? a.amount0 : a.amount1
+        const tokAmt = Number(tokRaw < 0n ? -tokRaw : tokRaw) / 1e18
+        series.push({ t: Number(l.blockNumber), ts: Math.floor(tsOf(l.blockNumber) / 1000), priceUsd, volumeUsd: priceUsd !== undefined ? tokAmt * priceUsd : undefined })
       }
       const priceUsdAt = (block: number): number | undefined => {
         let px: number | undefined

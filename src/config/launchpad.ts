@@ -12,6 +12,8 @@ const isAddr = (v: string) => /^0x[0-9a-fA-F]{40}$/.test(v)
 const AUTO_FACTORY = '0xfb60cd0b36ad4bd839b91767a6ad9055ab6ad825' as Address
 // The legacy factory (holds the first launches: JACKET/BAAPL/USDC test). Still read for discovery.
 const LEGACY_FACTORY = '0x282ab97b8c00972ff6f15ca9ab17843be5e8a017' as Address
+// The V2 launcher (deployed) — pair against any admin-approved asset (WBTC/DOGE/SHIB/PEPE/stocks).
+const V2_FACTORY = '0xd5799fd858d9163e75d28b2e4f68cf8569167ad8' as Address
 
 function fromLS(): Address | undefined {
   try {
@@ -35,6 +37,8 @@ export function getAllFactories(): Address[] {
   if (env && isAddr(env)) set.add(env.toLowerCase())
   const ls = fromLS()
   if (ls) set.add(ls.toLowerCase())
+  const v2ls = getV2FactoryAddress()
+  if (v2ls) set.add(v2ls.toLowerCase())
   set.add(AUTO_FACTORY.toLowerCase())
   set.add(LEGACY_FACTORY.toLowerCase())
   return [...set] as Address[]
@@ -54,7 +58,7 @@ export function getV2FactoryAddress(): Address | undefined {
     const ls = localStorage.getItem(LS_V2)
     if (ls && isAddr(ls)) return ls as Address
   } catch { /* ignore */ }
-  return undefined
+  return V2_FACTORY
 }
 
 export function saveV2FactoryAddress(addr: string) {

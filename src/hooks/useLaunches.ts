@@ -23,6 +23,7 @@ export interface Launch {
   pairedStock: Address
   creator?: Address
   createdAt?: number
+  launchOrder?: number
 }
 
 export function useLaunches() {
@@ -38,13 +39,18 @@ export function useLaunches() {
       // show in any browser regardless of which factory minted them.
       const onchain: string[] = []
       const factoryByToken = new Map<string, Address>()
-      for (const factory of getAllFactories()) {
+      const launchOrderByToken = new Map<string, number>()
+      const factories = getAllFactories()
+      for (const [factoryIndex, factory] of factories.entries()) {
         try {
           const list = (await publicClient.readContract({ address: factory, abi: launchpadFactoryAbi, functionName: 'allLaunches' })) as readonly Address[]
-          for (const a of list) {
+          for (const [launchIndex, a] of list.entries()) {
             const token = a.toLowerCase()
             onchain.push(token)
-            if (!factoryByToken.has(token)) factoryByToken.set(token, factory)
+            if (!factoryByToken.has(token)) {
+              factoryByToken.set(token, factory)
+              launchOrderByToken.set(token, (factories.length - factoryIndex) * 1_000_000 + launchIndex)
+            }
           }
         } catch { /* not a factory / not deployed */ }
       }
@@ -94,6 +100,7 @@ export function useLaunches() {
               pairedStock: m[4] as Address,
               creator,
               createdAt: storedByAddress.get(addr)?.createdAt,
+              launchOrder: launchOrderByToken.get(addr),
             } satisfies Launch
           } catch {
             return undefined

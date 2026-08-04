@@ -60,8 +60,8 @@ function LaunchesSection() {
     const rightMarket = markets[right.address.toLowerCase()]
     if (sort === 'mcap') return (rightMarket?.fdv ?? -1) - (leftMarket?.fdv ?? -1)
     if (sort === 'new') {
-      const leftRank = left.createdAt ?? list.indexOf(left)
-      const rightRank = right.createdAt ?? list.indexOf(right)
+      const leftRank = left.launchOrder ?? left.createdAt ?? -list.indexOf(left)
+      const rightRank = right.launchOrder ?? right.createdAt ?? -list.indexOf(right)
       return rightRank - leftRank
     }
     return (rightMarket?.volume24h ?? 0) - (leftMarket?.volume24h ?? 0)

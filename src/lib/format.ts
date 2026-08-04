@@ -7,8 +7,20 @@ export function tokenToNumber(amount: bigint, decimals = 18): number {
   return Number(amount / 10n ** BigInt(Math.max(0, decimals - 8))) / 1e8
 }
 
+const SUBSCRIPT_DIGITS = '₀₁₂₃₄₅₆₇₈₉'
+
+function formatTinyUsd(value: number): string {
+  const absolute = Math.abs(value)
+  const [mantissa, exponent] = absolute.toExponential(1).split('e')
+  const zeroCount = Math.max(1, Math.abs(Number(exponent)) - 1)
+  const significant = mantissa.replace('.', '')
+  const subscript = String(zeroCount).replace(/\d/g, (digit) => SUBSCRIPT_DIGITS[Number(digit)])
+  return `${value < 0 ? '-$' : '$'}0.0${subscript}${significant}`
+}
+
 export function formatUsd(value: number | undefined | null, opts?: { compact?: boolean }): string {
   if (value === undefined || value === null || Number.isNaN(value)) return '—'
+  if (value !== 0 && Math.abs(value) < 0.0001) return formatTinyUsd(value)
   if (opts?.compact && Math.abs(value) >= 1_000_000) {
     return new Intl.NumberFormat('en-US', {
       style: 'currency', currency: 'USD', notation: 'compact', maximumFractionDigits: 2,

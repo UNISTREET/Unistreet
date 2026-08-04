@@ -1,18 +1,25 @@
 import { useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { ONDO_ASSETS, type OndoAsset } from '../config/ondo'
+import { ONDO_ASSETS, PAIR_ASSETS, type OndoAsset } from '../config/ondo'
 import { useDexPrices, type DexData } from '../hooks/useDexPrices'
+import { useV2Pairs } from '../hooks/useV2Pairs'
+import { useTokenMarkets } from '../hooks/useTokenMarkets'
 import { useLaunches } from '../hooks/useLaunches'
 import { useLaunchPrices } from '../hooks/useLaunchPrices'
 import { formatUsd, formatQty } from '../lib/format'
 
-type Filter = 'all' | 'stock' | 'etf'
+type Filter = 'all' | 'stock' | 'etf' | 'token'
 type Sort = 'name' | 'price' | 'change' | 'volume'
 type LaunchSort = 'trending' | 'new' | 'mcap'
 
+const TOKEN_LOGOS: Record<string, string> = {
+  SHIB: '/shib.png',
+  SPCXON: '/spcxon.png',
+}
+
 function TokenLogo({ a, size = 44 }: { a: OndoAsset; size?: number }) {
   const [failed, setFailed] = useState(false)
-  if (failed) {
+  if (failed || !a.logoURI) {
     return (
       <div
         className="rounded-full flex items-center justify-center font-bold shrink-0"
@@ -60,9 +67,9 @@ function LaunchesSection() {
     const rightMarket = markets[right.address.toLowerCase()]
     if (sort === 'mcap') return (rightMarket?.fdv ?? -1) - (leftMarket?.fdv ?? -1)
     if (sort === 'new') {
-      const leftRank = left.launchOrder ?? left.createdAt ?? -list.indexOf(left)
-      const rightRank = right.launchOrder ?? right.createdAt ?? -list.indexOf(right)
-      return rightRank - leftRank
+      const leftCreated = leftMarket?.poolCreatedAt ?? left.createdAt ?? 0
+      const rightCreated = rightMarket?.poolCreatedAt ?? right.createdAt ?? 0
+      return rightCreated - leftCreated
     }
     return (rightMarket?.volume24h ?? 0) - (leftMarket?.volume24h ?? 0)
       || Math.abs(rightMarket?.change24h ?? 0) - Math.abs(leftMarket?.change24h ?? 0)
@@ -133,8 +140,37 @@ export default function Discover() {
 
   const d = (s: string) => prices.data?.[s]
 
+  // Assets the admin ADDED to the V2 pairing registry (WBTC/DOGE/SHIB/PEPE…) that aren't already a
+  // curated Ondo market — listed here with live DexScreener data so users can browse/launch against them.
+  const CURATED = useMemo(() => new Set(PAIR_ASSETS.map((p) => p.token.toLowerCase())), [])
+  const pairsQ = useV2Pairs()
+  const extraPairs = useMemo(
+    () => (pairsQ.data ?? []).filter((p) => !CURATED.has(p.token.toLowerCase())),
+    [pairsQ.data, CURATED],
+  )
+  const extraAddrs = useMemo(() => extraPairs.map((p) => p.token), [extraPairs])
+  const extraMarkets = useTokenMarkets(extraAddrs)
+  const extraAssets = useMemo<OndoAsset[]>(
+    () =>
+      extraPairs.map((p) => ({
+        symbol: p.token.toLowerCase(),
+        ticker: p.ticker,
+        name: p.name && p.name !== p.ticker ? p.name : p.ticker,
+        kind: 'token',
+        sector: 'Pairing token',
+        token: p.token,
+        decimals: p.decimals,
+        color: '#8AA0FF',
+        logoURI: TOKEN_LOGOS[p.ticker.toUpperCase()] ?? extraMarkets.data?.[p.token.toLowerCase()]?.imageUrl ?? '',
+      })),
+    [extraPairs, extraMarkets.data],
+  )
+  const allAssets = useMemo(() => [...ONDO_ASSETS, ...extraAssets], [extraAssets])
+  const marketOf = (a: OndoAsset): DexData | undefined =>
+    a.kind === 'token' ? extraMarkets.data?.[a.token.toLowerCase()] : prices.data?.[a.symbol]
+
   const rows = useMemo(() => {
-    let list = ONDO_ASSETS
+    let list = allAssets
     if (filter !== 'all') list = list.filter((a) => a.kind === filter)
     if (query.trim()) {
       const q = query.trim().toLowerCase()
@@ -143,14 +179,14 @@ export default function Discover() {
       )
     }
     return [...list].sort((a, b) => {
-      const da = prices.data?.[a.symbol]
-      const db = prices.data?.[b.symbol]
+      const da = a.kind === 'token' ? extraMarkets.data?.[a.token.toLowerCase()] : prices.data?.[a.symbol]
+      const db = b.kind === 'token' ? extraMarkets.data?.[b.token.toLowerCase()] : prices.data?.[b.symbol]
       if (sort === 'price') return (db?.price ?? -1) - (da?.price ?? -1)
       if (sort === 'change') return (db?.change24h ?? -Infinity) - (da?.change24h ?? -Infinity)
       if (sort === 'volume') return (db?.volume24h ?? -1) - (da?.volume24h ?? -1)
       return a.ticker.localeCompare(b.ticker)
     })
-  }, [filter, query, sort, prices.data])
+  }, [filter, query, sort, allAssets, prices.data, extraMarkets.data])
 
   const { gainers, losers } = useMemo(() => {
     const ranked = ONDO_ASSETS.map((a) => ({ a, ch: prices.data?.[a.symbol]?.change24h }))
@@ -216,7 +252,7 @@ export default function Discover() {
           <div className="terminal-chip mb-1">▸ listed markets</div>
           <h2 className="font-display text-2xl sm:text-3xl font-bold">Browse stocks &amp; ETFs</h2>
         </div>
-        <span className="terminal-chip hidden sm:block">{ONDO_ASSETS.length} live assets</span>
+        <span className="terminal-chip hidden sm:block">{allAssets.length} live assets</span>
       </div>
 
       <div className="flex flex-wrap items-center gap-3 mb-6 rounded-[1.75rem] border border-hood-line bg-hood-panel/30 p-2 sm:p-3">
@@ -230,7 +266,7 @@ export default function Discover() {
           />
         </div>
         <div className="flex gap-1 bg-hood-card border border-hood-line rounded-full p-1">
-          {(['all', 'stock', 'etf'] as Filter[]).map((f) => (
+          {(['all', 'stock', 'etf', ...(extraAssets.length ? (['token'] as Filter[]) : [])] as Filter[]).map((f) => (
             <button
               key={f}
               onClick={() => setFilter(f)}
@@ -238,7 +274,7 @@ export default function Discover() {
                 filter === f ? 'bg-hood-green text-white font-bold' : 'text-hood-dim hover:text-hood-ink'
               }`}
             >
-              {f === 'all' ? 'All' : f + 's'}
+              {f === 'all' ? 'All' : f === 'token' ? 'Others' : f + 's'}
             </button>
           ))}
         </div>
@@ -262,11 +298,11 @@ export default function Discover() {
 
       <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
         {rows.map((a) => {
-          const x = prices.data?.[a.symbol]
+          const x = marketOf(a)
           return (
             <Link
               key={a.symbol}
-              to={`/trade/${a.symbol}`}
+              to={`/trade/${a.kind === 'token' ? a.token : a.symbol}`}
               className="panel p-4 flex items-center gap-3 sm:gap-4 hover:border-hood-green/60 hover:shadow-glowSm hover:-translate-y-0.5 transition-all group"
             >
               <TokenLogo a={a} />

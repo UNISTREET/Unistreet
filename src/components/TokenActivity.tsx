@@ -1,7 +1,7 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { formatUnits, type Address } from 'viem'
 import { formatUsd, formatQty, shortAddr } from '../lib/format'
-import type { TokenMarket, TraderStat } from '../hooks/useTokenMarket'
+import type { TokenMarket, TraderStat, TxnRow } from '../hooks/useTokenMarket'
 
 const EXPLORER = 'https://etherscan.io'
 type Tab = 'txns' | 'holders' | 'traders'
@@ -42,39 +42,55 @@ function openTransaction(tx: string) {
   if (transactionWindow) transactionWindow.opener = null
 }
 
-// Floating trader summary (mirrors the hover card in the reference terminal).
 function TraderCard({ s, x, y, symbol, now }: { s: TraderStat; x: number; y: number; symbol: string; now: number }) {
-  const left = Math.min(x + 16, (typeof window !== 'undefined' ? window.innerWidth : 1200) - 268)
-  const top = Math.min(y + 16, (typeof window !== 'undefined' ? window.innerHeight : 800) - 220)
+  const viewportWidth = typeof window !== 'undefined' ? window.innerWidth : 1200
+  const viewportHeight = typeof window !== 'undefined' ? window.innerHeight : 800
+  const cardWidth = 320
+  const cardHeight = 238
+  const left = x + cardWidth + 20 <= viewportWidth ? x + 12 : Math.max(12, x - cardWidth - 12)
+  const top = Math.max(12, Math.min(y - 74, viewportHeight - cardHeight - 12))
   return (
-    <div className="fixed z-[90] w-64 panel p-3 shadow-glow pointer-events-none" style={{ left, top }}>
-      <div className="flex items-center justify-between mb-2">
-        <span className="font-mono text-xs text-hood-ink">{shortAddr(s.address)}</span>
-        <span className="terminal-chip">BAL {formatQty(s.balanceToken, 2)} {symbol}</span>
-      </div>
-      <div className="grid grid-cols-2 gap-x-3 gap-y-2 text-xs">
+    <div
+      className="pointer-events-none fixed z-[90] w-80 overflow-hidden rounded-2xl border border-hood-green/30 bg-hood-panel/95 shadow-[0_24px_70px_rgba(0,0,0,0.55),0_0_30px_rgba(181,47,43,0.10)] backdrop-blur-xl"
+      style={{ left, top }}
+    >
+      <div className="flex items-center justify-between border-b border-hood-line/70 bg-gradient-to-r from-hood-green/10 via-transparent to-transparent px-4 py-3">
         <div>
-          <div className="terminal-chip text-up">BUYS · {s.buys}</div>
-          <div className="font-mono font-bold">{formatUsd(s.boughtUsd)}</div>
-          <div className="font-mono text-hood-dim tnum">{formatQty(s.boughtToken, 0)} {symbol}</div>
+          <div className="flex items-center gap-2 font-mono text-[8px] font-bold uppercase tracking-[0.2em] text-hood-faint">
+            <span className="h-1.5 w-1.5 rounded-full bg-up shadow-[0_0_8px_rgba(66,189,126,0.7)]" /> Trader Snapshot
+          </div>
+          <div className="mt-1 font-mono text-sm font-bold text-hood-ink">{shortAddr(s.address)}</div>
         </div>
-        <div>
-          <div className="terminal-chip text-down">SELLS · {s.sells}</div>
-          <div className="font-mono font-bold">{s.sells ? formatUsd(s.soldUsd) : '$0'}</div>
-          <div className="font-mono text-hood-dim tnum">{formatQty(s.soldToken, 0)} {symbol}</div>
-        </div>
-        <div>
-          <div className="terminal-chip">REALIZED PNL</div>
-          <div className={`font-mono font-bold ${pnlColor(s.realizedPnl)}`}>{formatUsd(s.realizedPnl)}</div>
-        </div>
-        <div>
-          <div className="terminal-chip">UNREALIZED</div>
-          <div className={`font-mono font-bold ${s.balanceToken > 0 ? pnlColor(s.unrealizedPnl) : 'text-hood-dim'}`}>{s.balanceToken > 0 ? formatUsd(s.unrealizedPnl) : '—'}</div>
+        <div className="rounded-lg border border-hood-line bg-hood-card/70 px-2.5 py-1.5 text-right">
+          <div className="font-mono text-[8px] uppercase tracking-wider text-hood-faint">TXNS</div>
+          <div className="font-mono text-xs font-bold tnum text-hood-ink">{s.txns}</div>
         </div>
       </div>
-      <div className="flex items-center justify-between mt-2 pt-2 border-t border-hood-line/60 terminal-chip">
-        <span>LAST SEEN {ago(Math.max(0, Math.round((now - s.lastTs) / 1000)))} AGO</span>
-        <span>{s.txns} TXNS</span>
+
+      <div className="grid grid-cols-2 gap-2 p-3">
+        <div className="rounded-xl border border-up/20 bg-up/5 p-3">
+          <div className="flex items-center justify-between font-mono text-[9px] font-bold uppercase tracking-wider text-up"><span>BUYS</span><span>{s.buys}</span></div>
+          <div className="mt-2 font-mono text-sm font-bold tnum text-hood-ink">{s.buys ? formatUsd(s.boughtUsd) : '—'}</div>
+          <div className="mt-0.5 truncate font-mono text-[9px] tnum text-hood-dim">{formatQty(s.boughtToken, 0)} {symbol}</div>
+        </div>
+        <div className="rounded-xl border border-down/20 bg-down/5 p-3">
+          <div className="flex items-center justify-between font-mono text-[9px] font-bold uppercase tracking-wider text-down"><span>SELLS</span><span>{s.sells}</span></div>
+          <div className="mt-2 font-mono text-sm font-bold tnum text-hood-ink">{s.sells ? formatUsd(s.soldUsd) : '—'}</div>
+          <div className="mt-0.5 truncate font-mono text-[9px] tnum text-hood-dim">{formatQty(s.soldToken, 0)} {symbol}</div>
+        </div>
+        <div className="rounded-xl border border-hood-line bg-hood-card/50 p-3">
+          <div className="font-mono text-[8px] uppercase tracking-[0.16em] text-hood-faint">REALIZED PNL</div>
+          <div className={`mt-1 font-mono text-sm font-bold tnum ${pnlColor(s.realizedPnl)}`}>{formatUsd(s.realizedPnl)}</div>
+        </div>
+        <div className="rounded-xl border border-hood-line bg-hood-card/50 p-3">
+          <div className="font-mono text-[8px] uppercase tracking-[0.16em] text-hood-faint">UNREALIZED</div>
+          <div className={`mt-1 font-mono text-sm font-bold tnum ${s.balanceToken > 0 ? pnlColor(s.unrealizedPnl) : 'text-hood-dim'}`}>{s.balanceToken > 0 ? formatUsd(s.unrealizedPnl) : '—'}</div>
+        </div>
+      </div>
+
+      <div className="flex items-center justify-between border-t border-hood-line/70 px-4 py-2.5 font-mono text-[8px] uppercase tracking-[0.14em] text-hood-faint">
+        <span>ACTIVE {ago(Math.max(0, Math.round((now - s.lastTs) / 1000)))} AGO</span>
+        <span className="text-hood-dim">BAL {formatQty(s.balanceToken, 2)} {symbol}</span>
       </div>
     </div>
   )
@@ -86,16 +102,29 @@ export function TokenActivity({
   isError,
   now,
   symbol,
+  txnRows,
+  hasMore,
+  loadMore,
+  loadingMore,
+  txnsLoading,
 }: {
   data?: TokenMarket
   isLoading: boolean
   isError: boolean
   now: number
   symbol: string
+  txnRows: TxnRow[]
+  hasMore: boolean
+  loadMore: () => void
+  loadingMore: boolean
+  txnsLoading: boolean
 }) {
   const [tab, setTab] = useState<Tab>('txns')
   const [filter, setFilter] = useState<Address>()
   const [hover, setHover] = useState<{ s: TraderStat; x: number; y: number }>()
+  const [visible, setVisible] = useState(60)
+  const sentinelRef = useRef<HTMLDivElement>(null)
+  const scrollRef = useRef<HTMLDivElement>(null)
 
   const traderOf = useMemo(() => {
     const m = new Map<string, TraderStat>()
@@ -103,13 +132,35 @@ export function TokenActivity({
     return m
   }, [data?.traders])
 
-  const txns = useMemo(() => {
-    const all = data?.txns ?? []
+  const filtered = useMemo(() => {
     const f = filter?.toLowerCase()
-    return (f ? all.filter((t) => t.trader?.toLowerCase() === f) : all).slice(0, 60)
-  }, [data?.txns, filter])
+    return f ? txnRows.filter((t) => t.trader?.toLowerCase() === f) : txnRows
+  }, [txnRows, filter])
+  const txns = useMemo(() => filtered.slice(0, visible), [filtered, visible])
+
+  // Reset the reveal window whenever the trader filter changes.
+  useEffect(() => { setVisible(60) }, [filter])
+
+  // Infinite scroll: reveal more already-loaded rows first, and once those run out fetch the next
+  // older block-window from chain — so the table fills in as the user scrolls toward the bottom.
+  useEffect(() => {
+    if (tab !== 'txns') return
+    const el = sentinelRef.current
+    if (!el) return
+    const io = new IntersectionObserver(
+      (entries) => {
+        if (!entries[0]?.isIntersecting) return
+        if (visible < filtered.length) setVisible((v) => v + 60)
+        else if (hasMore && !loadingMore) loadMore()
+      },
+      { root: scrollRef.current, rootMargin: '600px' },
+    )
+    io.observe(el)
+    return () => io.disconnect()
+  }, [tab, visible, filtered.length, hasMore, loadingMore, loadMore])
 
   const filterTrader = (addr: Address) => { setFilter(addr); setTab('txns') }
+  const txnsSyncing = txnsLoading && txnRows.length === 0
 
   const tabBtn = (t: Tab, label: string, count?: number) => (
     <button
@@ -136,17 +187,15 @@ export function TokenActivity({
         )}
       </div>
 
-      {isLoading && !data ? (
-        <div className="px-4 py-8 text-center terminal-chip">syncing onchain…</div>
-      ) : isError && !data ? (
+      {isError && !data && txnRows.length === 0 ? (
         <div className="px-4 py-8 text-center terminal-chip">could not sync</div>
       ) : (
-        <div className="sm:overflow-x-auto" onMouseLeave={() => setHover(undefined)}>
+        <div onMouseLeave={() => setHover(undefined)}>
           {tab === 'txns' && (
-            <>
+            <div ref={scrollRef} className="max-h-[70vh] overflow-auto">
             <div className="divide-y divide-hood-line/50 sm:hidden">
               {txns.length === 0 ? (
-                <div className="px-4 py-8 text-center terminal-chip">{filter ? 'NO TXNS FOR THIS TRADER' : 'NO TRADES YET'}</div>
+                <div className="px-4 py-8 text-center terminal-chip">{txnsSyncing ? 'SYNCING ONCHAIN…' : filter ? 'NO TXNS FOR THIS TRADER' : 'NO TRADES YET'}</div>
               ) : txns.map((t) => (
                 <a
                   key={`mobile-${t.tx}-${t.logIndex}`}
@@ -184,7 +233,7 @@ export function TokenActivity({
               ))}
             </div>
             <table className="hidden w-full min-w-[640px] text-sm sm:table">
-              <thead>
+              <thead className="sticky top-0 z-20 bg-hood-panel">
                 <tr className="border-b border-hood-line">
                   {['type', symbol, 'value', 'price', 'trader', 'time'].map((h, i) => (
                     <th key={i} className={`terminal-chip font-normal px-3 py-2 ${i === 0 || i === 4 ? 'text-left' : 'text-right'}`}>{h}</th>
@@ -193,7 +242,7 @@ export function TokenActivity({
               </thead>
               <tbody>
                 {txns.length === 0 ? (
-                  <tr><td colSpan={6} className="px-4 py-8 text-center terminal-chip">{filter ? 'no txns for this trader' : 'no trades yet'}</td></tr>
+                  <tr><td colSpan={6} className="px-4 py-8 text-center terminal-chip">{txnsSyncing ? 'syncing onchain…' : filter ? 'no txns for this trader' : 'no trades yet'}</td></tr>
                 ) : txns.map((t) => {
                   const s = t.trader ? traderOf.get(t.trader.toLowerCase()) : undefined
                   return (
@@ -209,7 +258,7 @@ export function TokenActivity({
                           openTransaction(t.tx)
                         }
                       }}
-                      className="cursor-pointer border-b border-hood-line/40 last:border-0 transition-colors hover:bg-hood-green/5 focus-visible:bg-hood-green/5 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-hood-green/40"
+                      className="group cursor-pointer border-b border-hood-line/40 last:border-0 transition-all hover:bg-gradient-to-r hover:from-hood-green/10 hover:to-transparent hover:shadow-[inset_3px_0_0_rgba(201,59,52,0.75)] focus-visible:bg-hood-green/5 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-hood-green/40"
                     >
                       <td className="px-3 py-2">
                         <span className={`font-mono text-xs font-bold ${t.kind === 'buy' ? 'text-up' : t.kind === 'sell' ? 'text-down' : 'text-amber-400'}`}>
@@ -219,13 +268,13 @@ export function TokenActivity({
                       <td className="px-3 py-2 font-mono tnum text-right">{formatQty(t.tokenAmt, 2)}</td>
                       <td className="px-3 py-2 font-mono tnum text-right">{t.usd !== undefined ? formatUsd(t.usd) : '—'}</td>
                       <td className="px-3 py-2 font-mono tnum text-right text-hood-dim">{t.priceUsd !== undefined ? formatUsd(t.priceUsd) : '—'}</td>
-                      <td className="px-3 py-2" onMouseMove={(e) => s && setHover({ s, x: e.clientX, y: e.clientY })} onMouseLeave={() => setHover(undefined)}>
+                      <td className="px-3 py-2" onMouseEnter={(e) => s && setHover({ s, x: e.currentTarget.getBoundingClientRect().right, y: e.currentTarget.getBoundingClientRect().top })} onMouseLeave={() => setHover(undefined)}>
                         {t.trader ? (
                           <div className="flex items-center gap-2">
-                            <a onClick={(event) => event.stopPropagation()} href={`${EXPLORER}/address/${t.trader}`} target="_blank" rel="noreferrer" className="font-mono text-xs hover:text-hood-accent">{shortAddr(t.trader)}</a>
+                            <a onClick={(event) => event.stopPropagation()} href={`${EXPLORER}/address/${t.trader}`} target="_blank" rel="noreferrer" className="rounded-md border border-transparent px-1.5 py-1 font-mono text-xs transition-all group-hover:border-hood-green/25 group-hover:bg-hood-green/10 group-hover:text-hood-accent">{shortAddr(t.trader)}</a>
                             <button onClick={(event) => { event.stopPropagation(); filterTrader(t.trader!) }} title="filter this trader's txns" className="text-hood-faint hover:text-hood-accent transition-colors"><Funnel /></button>
                           </div>
-                        ) : <span className="terminal-chip">protocol</span>}
+                        ) : <span className="inline-flex rounded-md border border-transparent px-1.5 py-1 font-mono text-xs uppercase tracking-wider text-hood-faint">PROTOCOL</span>}
                       </td>
                       <td className="px-3 py-2 text-right">
                         <span className="terminal-chip tnum">{ago(Math.max(0, Math.round((now - t.ts) / 1000)))}</span>
@@ -235,14 +284,23 @@ export function TokenActivity({
                 })}
               </tbody>
             </table>
-            </>
+            {(loadingMore || hasMore || visible < filtered.length) && (
+              <div ref={sentinelRef} className="border-t border-hood-line/40 px-4 py-4 text-center terminal-chip">
+                {loadingMore
+                  ? 'loading more history…'
+                  : hasMore || visible < filtered.length
+                    ? `scroll for more · ${filtered.length}${hasMore ? '+' : ''} txns`
+                    : ''}
+              </div>
+            )}
+            </div>
           )}
 
           {tab === 'holders' && (
-            <>
+            <div className="max-h-[70vh] overflow-auto">
             <div className="divide-y divide-hood-line/50 sm:hidden">
               {(data?.holders ?? []).length === 0 ? (
-                <div className="px-4 py-8 text-center terminal-chip">NO HOLDERS YET</div>
+                <div className="px-4 py-8 text-center terminal-chip">{isLoading && !data ? 'SYNCING ONCHAIN…' : 'NO HOLDERS YET'}</div>
               ) : (data?.holders ?? []).map((h, i) => (
                 <div key={`mobile-${h.address}`} className="grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-3 px-3 py-3">
                   <span className="flex h-7 w-7 items-center justify-center rounded-lg border border-hood-line bg-hood-panel font-mono text-[10px] text-hood-dim">{i + 1}</span>
@@ -259,7 +317,7 @@ export function TokenActivity({
               ))}
             </div>
             <table className="hidden w-full min-w-[560px] text-sm sm:table">
-              <thead>
+              <thead className="sticky top-0 z-20 bg-hood-panel">
                 <tr className="border-b border-hood-line">
                   {['#', 'address', '%', symbol, 'value', ''].map((h, i) => (
                     <th key={i} className={`terminal-chip font-normal px-3 py-2 ${i <= 1 ? 'text-left' : 'text-right'}`}>{h}</th>
@@ -268,7 +326,7 @@ export function TokenActivity({
               </thead>
               <tbody>
                 {(data?.holders ?? []).length === 0 ? (
-                  <tr><td colSpan={6} className="px-4 py-8 text-center terminal-chip">no holders yet</td></tr>
+                  <tr><td colSpan={6} className="px-4 py-8 text-center terminal-chip">{isLoading && !data ? 'syncing onchain…' : 'no holders yet'}</td></tr>
                 ) : (data?.holders ?? []).map((h, i) => (
                   <tr key={h.address} className="border-b border-hood-line/40 last:border-0 transition-colors hover:bg-hood-green/5">
                     <td className="px-3 py-2 terminal-chip w-8">{i + 1}</td>
@@ -283,7 +341,7 @@ export function TokenActivity({
                 ))}
               </tbody>
             </table>
-            </>
+            </div>
           )}
 
           {TRADERS_ENABLED && tab === 'traders' && (

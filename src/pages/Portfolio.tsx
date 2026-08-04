@@ -10,9 +10,15 @@ import { useDexPrices } from '../hooks/useDexPrices'
 import { useEthPrice } from '../hooks/useEthPrice'
 import { useLaunches } from '../hooks/useLaunches'
 import { useLaunchPrices } from '../hooks/useLaunchPrices'
+import { useV2Pairs } from '../hooks/useV2Pairs'
+import { useTokenMarkets } from '../hooks/useTokenMarkets'
 import { formatUsd, formatQty } from '../lib/format'
 
 const USDT: Address = '0xdAC17F958D2ee523a2206206994597C13D831ec7'
+
+// Curated assets (ETH/USDC/Ondo) already tracked above; anything else in the V2 pairing registry
+// (WBTC/DOGE/SHIB/PEPE…) a wallet holds is tracked as a plain token holding.
+const CURATED = new Set(PAIR_ASSETS.map((p) => p.token.toLowerCase()))
 
 const pairByToken: Record<string, { ticker: string; decimals: number }> = Object.fromEntries(
   PAIR_ASSETS.map((p) => [p.token.toLowerCase(), { ticker: p.ticker, decimals: p.decimals }]),
@@ -108,7 +114,7 @@ function LaunchRewards({ address }: { address: Address }) {
   )
 }
 
-type Kind = 'cash' | 'stock' | 'launched'
+type Kind = 'cash' | 'stock' | 'launched' | 'token'
 interface Holding {
   key: string
   symbol: string
@@ -156,6 +162,16 @@ export default function Portfolio() {
     query: { enabled: Boolean(address && launchList.length), refetchInterval: 30_000 },
   })
 
+  // V2 registry pairing assets the wallet may hold (WBTC/DOGE/SHIB/PEPE/SPX…), priced by address.
+  const pairsQ = useV2Pairs()
+  const extraPairs = useMemo(() => (pairsQ.data ?? []).filter((p) => !CURATED.has(p.token.toLowerCase())), [pairsQ.data])
+  const extraAddrs = useMemo(() => extraPairs.map((p) => p.token), [extraPairs])
+  const extraMarkets = useTokenMarkets(extraAddrs)
+  const extraBals = useReadContracts({
+    contracts: address && extraAddrs.length ? extraAddrs.map((a) => ({ address: a, abi: erc20Abi, functionName: 'balanceOf' as const, args: [address] as const })) : [],
+    query: { enabled: Boolean(address && extraAddrs.length), refetchInterval: 30_000 },
+  })
+
   const holdings = useMemo(() => {
     const list: Holding[] = []
     const ethQty = eth.data ? Number(formatUnits(eth.data.value, 18)) : 0
@@ -181,11 +197,20 @@ export default function Portfolio() {
       list.push({ key: l.address, symbol: l.symbol || '—', name: l.name || 'Launched token', qty, price, value: price !== undefined ? qty * price : undefined, kind: 'launched', logoURI: l.image || undefined, href: `/token/${l.address}` })
     })
 
+    extraPairs.forEach((p, i) => {
+      const bal = (extraBals.data?.[i]?.result as bigint | undefined) ?? 0n
+      const qty = Number(formatUnits(bal, p.decimals))
+      if (qty <= 0) return
+      const m = extraMarkets.data?.[p.token.toLowerCase()]
+      const price = m?.price
+      list.push({ key: p.token, symbol: p.ticker, name: p.name || p.ticker, qty, price, value: price !== undefined ? qty * price : undefined, kind: 'token', logoURI: m?.imageUrl })
+    })
+
     list.sort((a, b) => (b.value ?? 0) - (a.value ?? 0))
     const total = list.reduce((s, h) => s + (h.value ?? 0), 0)
     const cashV = list.filter((h) => h.kind === 'cash').reduce((s, h) => s + (h.value ?? 0), 0)
     return { list, total, cashV, stockV: total - cashV }
-  }, [eth.data, ethPrice, cash.data, stocks.data, launched.data, prices.data, launchList, launchPrices])
+  }, [eth.data, ethPrice, cash.data, stocks.data, launched.data, prices.data, launchList, launchPrices, extraPairs, extraBals.data, extraMarkets.data])
 
   if (!isConnected) {
     return (
@@ -200,7 +225,7 @@ export default function Portfolio() {
     )
   }
 
-  const kindLabel: Record<Kind, string> = { cash: 'cash', stock: 'stock', launched: 'launched' }
+  const kindLabel: Record<Kind, string> = { cash: 'cash', stock: 'stock', launched: 'launched', token: 'token' }
 
   return (
     <div className="max-w-3xl mx-auto">

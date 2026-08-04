@@ -12,11 +12,12 @@ import { useLaunchMarkets } from '../hooks/useLaunchMarkets'
 import { useLaunchPrices } from '../hooks/useLaunchPrices'
 import { useEthPrice } from '../hooks/useEthPrice'
 import { useTokenMarket } from '../hooks/useTokenMarket'
+import { useTokenTxns } from '../hooks/useTokenTxns'
 import { usePoolChart } from '../hooks/usePoolChart'
 import { TokenActivity } from '../components/TokenActivity'
 import { PriceChart } from '../components/PriceChart'
 import { quoteV4ExactIn, buildV4Swap } from '../lib/pool'
-import { findV3Route, quoteV3, packPath, buildEthBuy } from '../lib/ethroute'
+import { findV3Route, quoteV3, packPath, buildEthBuy, buildEthSell, reverseRoute } from '../lib/ethroute'
 import { formatUsd, formatQty, shortAddr } from '../lib/format'
 import { useToast } from '../components/Toaster'
 
@@ -84,6 +85,8 @@ function TokenView({ launch }: { launch: Launch }) {
   const pairedDec = mkt?.pairedDecimals ?? 18
   const chart = usePoolChart(launch.address, launch.pairedStock, pairedDec, mkt?.pairedUsd)
   const market = useTokenMarket(launch.address, launch.pairedStock, pairedDec, mkt?.pairedUsd, price?.priceUsd ?? mkt?.priceUsd)
+  const txnsQ = useTokenTxns(launch.address, launch.pairedStock, pairedDec, mkt?.pairedUsd, price?.priceUsd ?? mkt?.priceUsd)
+  const allTxns = useMemo(() => txnsQ.data?.pages.flatMap((p) => p.txns) ?? [], [txnsQ.data])
 
   const rewards = useReadContracts({
     contracts: [
@@ -117,11 +120,24 @@ function TokenView({ launch }: { launch: Launch }) {
   const pairedTicker = mkt?.pairedTicker ?? '?'
   const pairedIsWeth = paired.toLowerCase() === WETH.toLowerCase()
   const buyingWithEth = mode === 'buy' && payWith === 'eth' && !pairedIsWeth
+  const sellingToEth = mode === 'sell' && payWith === 'eth' && !pairedIsWeth
+  const usesEthRoute = buyingWithEth || sellingToEth
   const assetIn = mode === 'sell' ? launch.address : buyingWithEth ? WETH : paired
-  const assetOut = mode === 'buy' ? launch.address : paired
+  const assetOut = mode === 'buy' ? launch.address : sellingToEth ? WETH : paired
   const decIn = mode === 'sell' ? 18 : buyingWithEth ? 18 : pairedDec
-  const decOut = mode === 'buy' ? 18 : pairedDec
+  const decOut = mode === 'buy' ? 18 : sellingToEth ? 18 : pairedDec
   const payTicker = mode === 'sell' ? launch.symbol : buyingWithEth ? 'ETH' : pairedTicker
+  const receiveTicker = mode === 'buy' ? launch.symbol : sellingToEth ? 'ETH' : pairedTicker
+
+  // Route WETH <-> paired probed once and cached (parallel tier probe), reused by the quote AND the
+  // swap so neither re-derives it and re-quotes on amount change skip route discovery entirely.
+  const wethRouteQ = useQuery({
+    queryKey: ['weth-route', paired],
+    enabled: Boolean(publicClient) && !pairedIsWeth,
+    staleTime: 600_000,
+    queryFn: async () => (publicClient ? findV3Route(publicClient, WETH, paired) : null),
+  })
+  const wethRoute = wethRouteQ.data ?? null
 
   const bals = useReadContracts({
     contracts: user
@@ -142,25 +158,28 @@ function TokenView({ launch }: { launch: Launch }) {
   // Accurate quote via the on-chain V4 Quoter (real simulation — correct for one-sided pools where
   // a single-tick estimate reads 0). ETH buys quote the v3 (ETH->paired) leg then the v4 leg.
   const quoteQuery = useQuery({
-    queryKey: ['token-quote', launch.address, paired, mode, payWith, amount],
-    enabled: Boolean(publicClient && amountInHuman > 0),
+    queryKey: ['token-quote', launch.address, paired, mode, payWith, amount, usesEthRoute ? String(Boolean(wethRoute)) : ''],
+    enabled: Boolean(publicClient && amountInHuman > 0) && (!usesEthRoute || Boolean(wethRoute)),
     staleTime: 8_000,
     retry: 0,
     queryFn: async (): Promise<number> => {
       if (!publicClient) return 0
       try {
         if (mode === 'sell') {
-          const out = await quoteV4ExactIn(publicClient, launch.address, paired, launch.address, parseUnits(amount, 18))
-          return Number(formatUnits(out, pairedDec))
+          const pairedOut = await quoteV4ExactIn(publicClient, launch.address, paired, launch.address, parseUnits(amount, 18))
+          if (!sellingToEth) return Number(formatUnits(pairedOut, pairedDec))
+          if (!wethRoute) return 0
+          const sellPath = packPath(reverseRoute(wethRoute).tokens, reverseRoute(wethRoute).fees)
+          const wethOut = await quoteV3(publicClient, sellPath, pairedOut)
+          return Number(formatUnits(wethOut, 18))
         }
         if (buyingWithEth) {
           const ethIn = parseUnits(amount, 18)
           let v4In: bigint
           if (pairedIsWeth) v4In = ethIn
           else {
-            const route = await findV3Route(publicClient, WETH, paired)
-            if (!route) return 0
-            const v3Out = await quoteV3(publicClient, packPath(route.tokens, route.fees), ethIn)
+            if (!wethRoute) return 0
+            const v3Out = await quoteV3(publicClient, packPath(wethRoute.tokens, wethRoute.fees), ethIn)
             v4In = (v3Out * 97n) / 100n
           }
           const out = await quoteV4ExactIn(publicClient, launch.address, paired, paired, v4In)
@@ -195,9 +214,8 @@ function TokenView({ launch }: { launch: Launch }) {
         if (pairedIsWeth) {
           v4In = ethIn
         } else {
-          const route = await findV3Route(publicClient, WETH, paired)
-          if (!route) throw new Error(`no ETH → ${pairedTicker} route — pay with ${pairedTicker}`)
-          path = packPath(route.tokens, route.fees)
+          if (!wethRoute) throw new Error(`no ETH → ${pairedTicker} route — pay with ${pairedTicker}`)
+          path = packPath(wethRoute.tokens, wethRoute.fees)
           const v3Out = await quoteV3(publicClient, path, ethIn)
           v4In = (v3Out * 97n) / 100n
         }
@@ -209,25 +227,31 @@ function TokenView({ launch }: { launch: Launch }) {
       } else {
         const amtIn = parseUnits(amount, decIn)
         if (amtIn > balIn) throw new Error(`insufficient ${payTicker}`)
+        if (sellingToEth && !wethRoute) throw new Error(`no ${pairedTicker} → ETH route — receive ${pairedTicker}`)
         const minOut = outHuman > 0 ? parseUnits((outHuman * (1 - slippage / 100)).toFixed(decOut), decOut) : 0n
 
-        const erc20Allow = (await publicClient.readContract({ address: assetIn as Address, abi: erc20Abi, functionName: 'allowance', args: [user, PERMIT2] })) as bigint
+        // Both allowance reads up front, in parallel, so the wallet prompt appears a round-trip sooner.
+        const [erc20Allow, p2] = await Promise.all([
+          publicClient.readContract({ address: assetIn as Address, abi: erc20Abi, functionName: 'allowance', args: [user, PERMIT2] }) as Promise<bigint>,
+          publicClient.readContract({ address: PERMIT2, abi: permit2AllowanceAbi, functionName: 'allowance', args: [user, assetIn as Address, UNIVERSAL_ROUTER] }) as Promise<readonly [bigint, number, number]>,
+        ])
         if (erc20Allow < amtIn) {
           const h = await walletClient.writeContract({ address: assetIn as Address, abi: erc20Abi, functionName: 'approve', args: [PERMIT2, maxUint160] })
           await publicClient.waitForTransactionReceipt({ hash: h })
         }
-        const p2 = (await publicClient.readContract({ address: PERMIT2, abi: permit2AllowanceAbi, functionName: 'allowance', args: [user, assetIn as Address, UNIVERSAL_ROUTER] })) as readonly [bigint, number, number]
         if (p2[0] < amtIn || p2[1] <= now) {
           const h = await walletClient.writeContract({ address: PERMIT2, abi: permit2Abi, functionName: 'approve', args: [assetIn as Address, UNIVERSAL_ROUTER, maxUint160, MAX_EXP] })
           await publicClient.waitForTransactionReceipt({ hash: h })
         }
-        const { commands, inputs } = buildV4Swap({ token: launch.address, paired, assetIn: assetIn as Address, assetOut: assetOut as Address, amountIn: amtIn, minOut })
+        const { commands, inputs } = sellingToEth
+          ? buildEthSell({ token: launch.address, paired, path: packPath(reverseRoute(wethRoute!).tokens, reverseRoute(wethRoute!).fees), amountIn: amtIn, minOut, user })
+          : buildV4Swap({ token: launch.address, paired, assetIn: assetIn as Address, assetOut: assetOut as Address, amountIn: amtIn, minOut })
         const hash = await walletClient.writeContract({ address: UNIVERSAL_ROUTER, abi: universalRouterAbi, functionName: 'execute', args: [commands as Hex, inputs as Hex[], BigInt(now + 1800)] })
         await publicClient.waitForTransactionReceipt({ hash })
         toast.push({
           kind: 'success',
           title: mode === 'buy' ? `Bought ${launch.symbol}` : `Sold ${launch.symbol}`,
-          body: mode === 'buy' ? `${amount} ${pairedTicker} → ${launch.symbol}` : `${amount} ${launch.symbol} → ${pairedTicker}`,
+          body: mode === 'buy' ? `${amount} ${pairedTicker} → ${launch.symbol}` : `${amount} ${launch.symbol} → ${receiveTicker}`,
           link: { href: `${EXPLORER}/tx/${hash}`, label: 'view transaction' },
         })
       }
@@ -359,12 +383,23 @@ function TokenView({ launch }: { launch: Launch }) {
           </div>
 
           <div id="activity" className="scroll-mt-28">
-            <TokenActivity data={market.data} isLoading={market.isLoading} isError={market.isError} now={now} symbol={launch.symbol} />
+            <TokenActivity
+              data={market.data}
+              isLoading={market.isLoading}
+              isError={market.isError}
+              now={now}
+              symbol={launch.symbol}
+              txnRows={allTxns}
+              hasMore={Boolean(txnsQ.hasNextPage)}
+              loadMore={txnsQ.fetchNextPage}
+              loadingMore={txnsQ.isFetchingNextPage}
+              txnsLoading={txnsQ.isLoading}
+            />
           </div>
         </div>
 
         {/* swap */}
-        <div id="trade" className="scroll-mt-28 lg:col-start-3 lg:row-start-1 lg:self-start">
+        <div id="trade" className="scroll-mt-28 lg:sticky lg:top-24 lg:col-start-3 lg:row-start-1 lg:self-start">
           <div className="panel p-4 shadow-glow sm:p-5">
             <div className="grid grid-cols-2 gap-1 bg-hood-panel border border-hood-line rounded-full p-1 mb-3">
               {(['buy', 'sell'] as const).map((m) => (
@@ -373,9 +408,9 @@ function TokenView({ launch }: { launch: Launch }) {
               ))}
             </div>
 
-            {mode === 'buy' && !pairedIsWeth && (
+            {!pairedIsWeth && (
               <div className="flex items-center justify-between mb-3">
-                <span className="terminal-chip">PAY WITH</span>
+                <span className="terminal-chip">{mode === 'buy' ? 'PAY WITH' : 'RECEIVE'}</span>
                 <div className="flex gap-1 bg-hood-panel border border-hood-line rounded-full p-1">
                   {(['eth', 'paired'] as const).map((p) => (
                     <button key={p} onClick={() => { setPayWith(p); setAmount('') }}
@@ -400,7 +435,7 @@ function TokenView({ launch }: { launch: Launch }) {
               <div className="terminal-chip mb-1">YOU RECEIVE ≈</div>
               <div className="flex items-center justify-between">
                 <span className="text-2xl font-bold font-mono">{quoteQuery.isFetching ? '…' : outHuman > 0 ? formatQty(outHuman, mode === 'buy' ? 2 : 6) : '—'}</span>
-                <span className="font-mono font-bold text-sm text-hood-dim">{mode === 'buy' ? launch.symbol : pairedTicker}</span>
+                <span className="font-mono font-bold text-sm text-hood-dim">{receiveTicker}</span>
               </div>
             </div>
 

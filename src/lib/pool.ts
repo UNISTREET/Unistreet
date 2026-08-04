@@ -95,8 +95,8 @@ const v4QuoterAbi = [
 
 // Accurate exact-in quote via the on-chain V4 Quoter (real swap simulation — correct even for
 // one-sided pools where a single-tick estimate would read 0). Returns raw amountOut of the output.
-export async function quoteV4ExactIn(pc: PublicClient, token: Address, paired: Address, assetIn: Address, amountIn: bigint): Promise<bigint> {
-  const key = poolKeyFor(token, paired)
+export async function quoteV4ExactIn(pc: PublicClient, token: Address, paired: Address, assetIn: Address, amountIn: bigint, poolKey?: PoolKey): Promise<bigint> {
+  const key = poolKey ?? poolKeyFor(token, paired)
   const zeroForOne = assetIn.toLowerCase() === key.currency0.toLowerCase()
   const r = (await pc.readContract({
     address: V4_QUOTER, abi: v4QuoterAbi, functionName: 'quoteExactInputSingle',
@@ -106,11 +106,11 @@ export async function quoteV4ExactIn(pc: PublicClient, token: Address, paired: A
 }
 
 // Universal Router V4_SWAP calldata: exact-in swap of assetIn -> assetOut on the pool, output to caller.
-export function buildV4Swap(p: { token: Address; paired: Address; assetIn: Address; assetOut: Address; amountIn: bigint; minOut: bigint }): {
+export function buildV4Swap(p: { token: Address; paired: Address; assetIn: Address; assetOut: Address; amountIn: bigint; minOut: bigint; poolKey?: PoolKey }): {
   commands: `0x${string}`
   inputs: `0x${string}`[]
 } {
-  const key = poolKeyFor(p.token, p.paired)
+  const key = p.poolKey ?? poolKeyFor(p.token, p.paired)
   const zeroForOne = p.assetIn.toLowerCase() === key.currency0.toLowerCase()
   const swapParams = encodeAbiParameters(
     [

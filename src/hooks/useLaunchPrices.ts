@@ -11,6 +11,7 @@ export interface LaunchPrice {
   fdv?: number
   pairedTicker: string
   pairAddress?: string
+  poolCreatedAt?: number
 }
 
 interface DsPair {
@@ -24,6 +25,7 @@ interface DsPair {
   volume?: { h24?: number }
   priceChange?: { h24?: number }
   fdv?: number
+  pairCreatedAt?: number
 }
 
 // DexScreener prices for launched tokens, keyed by lowercased token address. Any quote asset is
@@ -44,10 +46,19 @@ function useLaunchDex(launches: Launch[]) {
       const out: Record<string, LaunchPrice> = {}
       for (const l of launches) {
         const a = l.address.toLowerCase()
-        const best = pairs
+        const tokenPairs = pairs
           .filter((p) => p.chainId === 'ethereum' && p.baseToken?.address?.toLowerCase() === a)
           .sort((x, y) => (y.liquidity?.usd ?? 0) - (x.liquidity?.usd ?? 0))[0]
+        const launchPair = pairs
+          .filter((p) =>
+            p.chainId === 'ethereum'
+            && p.baseToken?.address?.toLowerCase() === a
+            && p.quoteToken?.address?.toLowerCase() === l.pairedStock.toLowerCase(),
+          )
+          .sort((x, y) => (y.liquidity?.usd ?? 0) - (x.liquidity?.usd ?? 0))[0]
+        const best = launchPair ?? tokenPairs
         if (best) {
+          const created = best.pairCreatedAt
           out[a] = {
             priceUsd: best.priceUsd ? Number(best.priceUsd) : undefined,
             change24h: best.priceChange?.h24,
@@ -56,6 +67,7 @@ function useLaunchDex(launches: Launch[]) {
             fdv: best.fdv,
             pairedTicker: best.quoteToken?.symbol ?? '',
             pairAddress: best.pairAddress,
+            poolCreatedAt: created ? Math.floor(created > 1_000_000_000_000 ? created / 1000 : created) : undefined,
           }
         }
       }
@@ -83,6 +95,7 @@ export function useLaunchPrices(launches: Launch[]): Record<string, LaunchPrice>
         fdv: c?.fdv ?? d?.fdv,
         pairedTicker: c?.pairedTicker || d?.pairedTicker || '',
         pairAddress: d?.pairAddress,
+        poolCreatedAt: d?.poolCreatedAt ?? l.createdAt,
       }
     }
     return out

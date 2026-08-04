@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useParams, Link } from 'react-router-dom'
-import { encodeFunctionData, formatUnits, parseUnits, type Address } from 'viem'
+import { encodeFunctionData, formatUnits, isAddress, parseUnits, type Address } from 'viem'
 import { useAccount, useBalance, useReadContracts, useWaitForTransactionReceipt, useWriteContract } from 'wagmi'
 import { erc20Abi } from '../abi/erc20'
 import { swapRouter02Abi } from '../abi/v3'
@@ -11,8 +11,11 @@ import { useDexPrices } from '../hooks/useDexPrices'
 import { useLaunches } from '../hooks/useLaunches'
 import { useLaunchPrices } from '../hooks/useLaunchPrices'
 import { useTradeQuote, type Cash } from '../hooks/useTradeQuote'
+import { useTokenMarkets } from '../hooks/useTokenMarkets'
+import { useV2Pairs } from '../hooks/useV2Pairs'
 import { formatUsd, formatQty } from '../lib/format'
 import { useToast } from '../components/Toaster'
+import { OtherTokenSwap } from '../components/OtherTokenSwap'
 
 type Mode = 'buy' | 'sell'
 const EXPLORER = 'https://etherscan.io'
@@ -395,6 +398,30 @@ function Panel({ asset }: { asset: OndoAsset }) {
 export default function Trade() {
   const { symbol } = useParams()
   const asset = symbol ? ONDO_BY_SYMBOL[symbol] : undefined
-  if (!asset) return <TokenPicker />
-  return <Panel key={asset.symbol} asset={asset} />
+  const pairs = useV2Pairs()
+  const tokenAddress = symbol && isAddress(symbol) ? symbol as Address : undefined
+  const tokenMarkets = useTokenMarkets(tokenAddress ? [tokenAddress] : [])
+  const pair = tokenAddress ? pairs.data?.find((item) => item.token.toLowerCase() === tokenAddress.toLowerCase()) : undefined
+  const market = tokenAddress ? tokenMarkets.data?.[tokenAddress.toLowerCase()] : undefined
+  const tokenAsset = pair ? {
+    symbol: pair.ticker,
+    ticker: pair.ticker,
+    name: pair.name,
+    kind: 'token' as const,
+    sector: 'Crypto',
+    token: pair.token,
+    decimals: pair.decimals,
+    color: '#c93b34',
+    logoURI: pair.ticker.toUpperCase() === 'SHIB' ? '/shib.png' : pair.ticker.toUpperCase() === 'SPCXON' ? '/spcxon.png' : market?.imageUrl ?? '',
+  } : undefined
+
+  if (asset) return <Panel key={asset.symbol} asset={asset} />
+  if (tokenAddress && (pairs.isLoading || tokenMarkets.isLoading)) {
+    return <div className="panel mx-auto max-w-xl p-8 text-center font-mono text-sm text-hood-dim">loading swap market…</div>
+  }
+  if (tokenAsset) return <OtherTokenSwap key={tokenAsset.token} asset={tokenAsset} market={market} />
+  if (tokenAddress) {
+    return <div className="mx-auto max-w-xl"><Link to="/home" className="terminal-chip mb-4 inline-block hover:text-hood-accent">← all markets</Link><div className="panel p-8 text-center text-sm text-hood-dim">This token is not an approved listed market.</div></div>
+  }
+  return <TokenPicker />
 }

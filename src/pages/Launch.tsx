@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
-import { useNavigate } from 'react-router-dom'
+import { useNavigate, useSearchParams } from 'react-router-dom'
 import { parseUnits, zeroAddress, type Address, type Hex } from 'viem'
 import { useAccount, usePublicClient, useWalletClient } from 'wagmi'
 import { compressImage } from '../lib/upload'
@@ -34,6 +34,7 @@ export default function Launch() {
   const prices = useDexPrices()
   const queryClient = useQueryClient()
   const navigate = useNavigate()
+  const [searchParams] = useSearchParams()
 
   const [name, setName] = useState('')
   const [symbol, setSymbol] = useState('')
@@ -91,7 +92,22 @@ export default function Launch() {
   const pairAsset: PairAsset = pairByKey[pair] ?? PAIR_BY_KEY['ETH']
   const pairPrices = useTokenPrices(registryExtra.map((p) => p.token))
 
+  // Preselect the pair from ?pair=<address> (from the Listed Markets "TOKEN" cards) once the registry
+  // has resolved it; runs once so the user can still change the dropdown afterward.
+  const preselectApplied = useRef(false)
   useEffect(() => {
+    if (preselectApplied.current) return
+    const want = searchParams.get('pair')
+    if (!want) { preselectApplied.current = true; return }
+    const match = allPairs.find((p) => p.token.toLowerCase() === want.toLowerCase())
+    if (match) { setPair(match.key); preselectApplied.current = true; return }
+    // Give up only once the registry has actually fetched (not merely idle/disabled while the
+    // public client hydrates) and the address still isn't in it.
+    if (pairsQ.isFetched) preselectApplied.current = true
+  }, [searchParams, allPairs, pairsQ.isFetched])
+
+  useEffect(() => {
+    if (!preselectApplied.current) return
     if (!pairByKey[pair]) setPair('ETH')
   }, [pairByKey, pair])
 

@@ -1,6 +1,6 @@
 import type { Address } from 'viem'
 
-export type AssetKind = 'stock' | 'etf'
+export type AssetKind = 'stock' | 'etf' | 'token'
 
 export interface OndoAsset {
   symbol: string

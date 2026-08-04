@@ -104,13 +104,13 @@ export function useTokenMarket(
   const queryKey = ['token-market', token, paired] as const
   const invalidate = () => void queryClient.invalidateQueries({ queryKey })
 
-  useWatchContractEvent({ address: POOL_MANAGER, abi: [swapEvent], eventName: 'Swap', args: { id }, enabled: Boolean(publicClient), pollingInterval: 25_000, onLogs: invalidate })
-  useWatchContractEvent({ address: token, abi: [transferEvent], eventName: 'Transfer', enabled: Boolean(publicClient), pollingInterval: 25_000, onLogs: invalidate })
+  useWatchContractEvent({ address: POOL_MANAGER, abi: [swapEvent], eventName: 'Swap', args: { id }, enabled: Boolean(publicClient), pollingInterval: 12_000, onLogs: invalidate })
+  useWatchContractEvent({ address: token, abi: [transferEvent], eventName: 'Transfer', enabled: Boolean(publicClient), pollingInterval: 12_000, onLogs: invalidate })
 
   return useQuery({
     queryKey,
     enabled: Boolean(publicClient),
-    refetchInterval: 60_000,
+    refetchInterval: 30_000,
     placeholderData: keepPreviousData,
     retry: 1,
     queryFn: async (): Promise<TokenMarket> => {
@@ -120,11 +120,21 @@ export function useTokenMarket(
       const nowMs = Date.now()
       const tsOf = (b: bigint) => nowMs - Number(latest - b) * 12_000
 
-      // 1) swaps → price series (+ per-swap USD volume and a real timestamp for the chart)
+      // 1) swaps + transfers + supply, fetched CONCURRENTLY. The two 45k-block log sweeps are the
+      // dominant cost; overlapping them (instead of swaps-then-transfers) roughly halves the
+      // time-to-render so the txn table appears fast and stays close to real time.
       const tokenIsC0 = key.currency0.toLowerCase() === token.toLowerCase()
-      const swapLogs = (await fetchLogsWindow(latest, LOOKBACK, CHUNK, (from, to) =>
-        publicClient.getLogs({ address: POOL_MANAGER, event: swapEvent, args: { id }, fromBlock: from, toBlock: to }),
-      )).sort((x, y) => Number(x.blockNumber - y.blockNumber))
+      const [swapLogsRaw, transferLogsRaw, supplyRaw] = await Promise.all([
+        fetchLogsWindow(latest, LOOKBACK, CHUNK, (from, to) =>
+          publicClient.getLogs({ address: POOL_MANAGER, event: swapEvent, args: { id }, fromBlock: from, toBlock: to }),
+        ),
+        fetchLogsWindow(latest, LOOKBACK, CHUNK, (from, to) =>
+          publicClient.getLogs({ address: token, event: transferEvent, fromBlock: from, toBlock: to }),
+        ),
+        publicClient.readContract({ address: token, abi: erc20Abi, functionName: 'totalSupply' }).catch(() => 0n),
+      ])
+      const swapLogs = swapLogsRaw.sort((x, y) => Number(x.blockNumber - y.blockNumber))
+      const totalSupply = (supplyRaw as bigint) || 1n
       const series: { t: number; ts: number; priceUsd?: number; volumeUsd?: number }[] = []
       for (const l of swapLogs) {
         const a = l.args as { amount0: bigint; amount1: bigint; sqrtPriceX96: bigint }
@@ -142,21 +152,16 @@ export function useTokenMarket(
       const latestPriceUsd = series.length ? series[series.length - 1].priceUsd : undefined
       const valuePx = currentPriceUsd ?? latestPriceUsd ?? 0
 
-      // 2) transfers → txns (trader-attributed), holders, traders
-      const transferLogs = (await fetchLogsWindow(latest, LOOKBACK, CHUNK, (from, to) =>
-        publicClient.getLogs({ address: token, event: transferEvent, fromBlock: from, toBlock: to }),
-      )).sort((x, y) => Number(x.blockNumber - y.blockNumber) || Number((x.logIndex ?? 0n) - (y.logIndex ?? 0n)))
+      // 2) transfers → txns (trader-attributed), holders, traders (already fetched above, in parallel)
+      const transferLogs = transferLogsRaw.sort(
+        (x, y) => Number(x.blockNumber - y.blockNumber) || Number((x.logIndex ?? 0n) - (y.logIndex ?? 0n)),
+      )
 
+      // pool age from the mint block, estimated from head (12s/block) — avoids an extra getBlock
+      // round-trip on the critical path; a few-minutes drift is immaterial for a "created" label.
       let poolCreatedAt: number | undefined
       const mintLog = transferLogs.find((log) => (log.args as { from?: Address }).from?.toLowerCase() === ZERO)
-      if (mintLog) {
-        try {
-          const creationBlock = await withTimeout(publicClient.getBlock({ blockNumber: mintLog.blockNumber }), 10_000)
-          poolCreatedAt = Number(creationBlock.timestamp)
-        } catch {
-          poolCreatedAt = Math.floor(tsOf(mintLog.blockNumber) / 1000)
-        }
-      }
+      if (mintLog) poolCreatedAt = Math.floor(tsOf(mintLog.blockNumber) / 1000)
 
       // `infra` = addresses excluded from holders/traders. `venues` = the contracts a user's tokens
       // actually cross when trading (v4 pool + universal router). A buy/sell is ONLY a transfer to/from
@@ -192,8 +197,6 @@ export function useTokenMarket(
 
       // holders: balances of every non-infra address ever seen
       const addrs = [...candidates] as Address[]
-      const totalSupply =
-        ((await publicClient.readContract({ address: token, abi: erc20Abi, functionName: 'totalSupply' }).catch(() => 0n)) as bigint) || 1n
       const balRes = await withTimeout(
         publicClient.multicall({
           contracts: addrs.map((a) => ({ address: token, abi: erc20Abi, functionName: 'balanceOf' as const, args: [a] as const })),

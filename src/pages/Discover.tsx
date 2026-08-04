@@ -11,6 +11,7 @@ import { formatUsd, formatQty } from '../lib/format'
 type Filter = 'all' | 'stock' | 'etf' | 'token'
 type Sort = 'name' | 'price' | 'change' | 'volume'
 type LaunchSort = 'trending' | 'new' | 'mcap'
+const LAUNCH_PAGE_SIZE = 6
 
 const TOKEN_LOGOS: Record<string, string> = {
   SHIB: '/shib.png',
@@ -62,6 +63,7 @@ function LaunchesSection() {
   const list = launches.data ?? []
   const markets = useLaunchPrices(list)
   const [sort, setSort] = useState<LaunchSort>('trending')
+  const [page, setPage] = useState(0)
   const sorted = useMemo(() => [...list].sort((left, right) => {
     const leftMarket = markets[left.address.toLowerCase()]
     const rightMarket = markets[right.address.toLowerCase()]
@@ -74,6 +76,16 @@ function LaunchesSection() {
     return (rightMarket?.volume24h ?? 0) - (leftMarket?.volume24h ?? 0)
       || Math.abs(rightMarket?.change24h ?? 0) - Math.abs(leftMarket?.change24h ?? 0)
   }), [list, markets, sort])
+  const pageCount = Math.max(1, Math.ceil(sorted.length / LAUNCH_PAGE_SIZE))
+  const currentPage = Math.min(page, pageCount - 1)
+  const visibleLaunches = sorted.slice(currentPage * LAUNCH_PAGE_SIZE, (currentPage + 1) * LAUNCH_PAGE_SIZE)
+  const pageNumbers = useMemo(() => {
+    if (pageCount <= 7) return Array.from({ length: pageCount }, (_, index) => index)
+    const last = pageCount - 1
+    if (currentPage <= 3) return [0, 1, 2, 3, 4, -1, last]
+    if (currentPage >= last - 3) return [0, -1, last - 4, last - 3, last - 2, last - 1, last]
+    return [0, -1, currentPage - 1, currentPage, currentPage + 1, -1, last]
+  }, [currentPage, pageCount])
 
   return (
     <section className="mt-10 mb-12 rounded-[2rem] border border-hood-line bg-hood-panel/30 p-4 sm:p-6">
@@ -85,7 +97,7 @@ function LaunchesSection() {
             ['new', 'New Launches'],
             ['mcap', 'Top Mcaps'],
           ] as const).map(([value, label]) => (
-            <button key={value} onClick={() => setSort(value)} className={`rounded-full px-3 py-1.5 font-mono text-[10px] uppercase tracking-wide transition-all ${sort === value ? 'bg-hood-green text-white' : 'text-hood-dim hover:text-hood-ink'}`}>
+            <button key={value} onClick={() => { setSort(value); setPage(0) }} className={`rounded-full px-3 py-1.5 font-mono text-[10px] uppercase tracking-wide transition-all ${sort === value ? 'bg-hood-green text-white' : 'text-hood-dim hover:text-hood-ink'}`}>
               {label}
             </button>
           ))}
@@ -100,7 +112,7 @@ function LaunchesSection() {
         </div>
       ) : (
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
-          {sorted.map((l) => {
+          {visibleLaunches.map((l) => {
             const m = markets[l.address.toLowerCase()]
             return (
               <Link key={l.address} to={`/token/${l.address}`} className="panel p-4 flex items-center gap-3 sm:gap-4 hover:border-hood-green/60 hover:shadow-glowSm hover:-translate-y-0.5 transition-all">
@@ -126,6 +138,47 @@ function LaunchesSection() {
               </Link>
             )
           })}
+        </div>
+      )}
+      {sorted.length > LAUNCH_PAGE_SIZE && (
+        <div className="mt-5 flex flex-col gap-3 border-t border-hood-line/70 pt-4 sm:flex-row sm:items-center sm:justify-between">
+          <div className="text-center font-mono text-[9px] uppercase tracking-[0.16em] text-hood-faint sm:text-left">
+            Showing {currentPage * LAUNCH_PAGE_SIZE + 1}–{Math.min((currentPage + 1) * LAUNCH_PAGE_SIZE, sorted.length)} of {sorted.length} launches
+          </div>
+          <nav aria-label="Launched token pages" className="flex items-center justify-center gap-1.5">
+            <button
+              type="button"
+              onClick={() => setPage(Math.max(0, currentPage - 1))}
+              disabled={currentPage === 0}
+              className="inline-flex h-9 items-center gap-1.5 rounded-full border border-hood-line bg-hood-card px-3 font-mono text-[9px] font-bold uppercase tracking-wider text-hood-dim transition-all hover:border-hood-green/50 hover:text-hood-accent disabled:pointer-events-none disabled:opacity-30"
+              aria-label="Previous launch page"
+            >
+              <span aria-hidden>←</span><span className="hidden sm:inline">Prev</span>
+            </button>
+            {pageNumbers.map((pageNumber, index) => pageNumber === -1 ? (
+              <span key={`ellipsis-${index}`} className="flex h-9 w-6 items-center justify-center font-mono text-xs text-hood-faint">…</span>
+            ) : (
+              <button
+                key={pageNumber}
+                type="button"
+                onClick={() => setPage(pageNumber)}
+                aria-label={`Launch page ${pageNumber + 1}`}
+                aria-current={currentPage === pageNumber ? 'page' : undefined}
+                className={`flex h-9 min-w-9 items-center justify-center rounded-full border px-2 font-mono text-[10px] font-bold transition-all ${currentPage === pageNumber ? 'border-hood-green bg-hood-green text-white shadow-glowSm' : 'border-hood-line bg-hood-card text-hood-dim hover:border-hood-green/50 hover:text-hood-accent'}`}
+              >
+                {pageNumber + 1}
+              </button>
+            ))}
+            <button
+              type="button"
+              onClick={() => setPage(Math.min(pageCount - 1, currentPage + 1))}
+              disabled={currentPage === pageCount - 1}
+              className="inline-flex h-9 items-center gap-1.5 rounded-full border border-hood-line bg-hood-card px-3 font-mono text-[9px] font-bold uppercase tracking-wider text-hood-dim transition-all hover:border-hood-green/50 hover:text-hood-accent disabled:pointer-events-none disabled:opacity-30"
+              aria-label="Next launch page"
+            >
+              <span className="hidden sm:inline">Next</span><span aria-hidden>→</span>
+            </button>
+          </nav>
         </div>
       )}
     </section>

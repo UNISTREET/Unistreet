@@ -239,9 +239,7 @@ export function useTokenMarket(
           const avgBuy = s.boughtToken > 0 ? s.boughtUsd / s.boughtToken : 0
           s.balanceToken = bt
           s.balanceUsd = bt * valuePx
-          // DexScreener model: realized = taken out on-DEX − paid in on-DEX (transfer/seed tokens
-          // cost nothing → selling them is pure profit). Unrealized = holdings vs avg on-DEX buy.
-          s.realizedPnl = s.soldUsd - s.boughtUsd
+          s.realizedPnl = s.soldUsd - avgBuy * s.soldToken
           s.unrealizedPnl = bt > 0 ? (valuePx - avgBuy) * bt : 0
           return s
         })
@@ -260,7 +258,7 @@ export function useTokenMarket(
         holders: holders.slice(0, 100),
         holderCount: holders.length,
         totalSupply,
-        traders: traders.slice(0, 100),
+        traders: traders.slice(0, 4000),
         change24h,
         latestPriceUsd,
         poolCreatedAt,

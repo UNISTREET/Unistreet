@@ -90,7 +90,7 @@ function TraderCard({ s, x, y, symbol, now }: { s: TraderStat; x: number; y: num
 
       <div className="flex items-center justify-between border-t border-hood-line/70 px-4 py-2.5 font-mono text-[8px] uppercase tracking-[0.14em] text-hood-faint">
         <span>ACTIVE {ago(Math.max(0, Math.round((now - s.lastTs) / 1000)))} AGO</span>
-        <span className="text-hood-dim">BAL {formatQty(s.balanceToken, 2)} {symbol}</span>
+        <span className="text-hood-dim">BAL {Number.isFinite(s.balanceToken) ? formatQty(s.balanceToken, 2) : '—'} {symbol}</span>
       </div>
     </div>
   )
@@ -140,14 +140,14 @@ export function TokenActivity({
       if (full.has(k)) continue
       let s = m.get(k)
       if (!s) {
-        s = { address: t.trader, buys: 0, sells: 0, txns: 0, boughtToken: 0, soldToken: 0, boughtUsd: 0, soldUsd: 0, balanceToken: 0, balanceUsd: 0, realizedPnl: 0, unrealizedPnl: 0, lastTs: 0 }
+        s = { address: t.trader, buys: 0, sells: 0, txns: 0, boughtToken: 0, soldToken: 0, boughtUsd: 0, soldUsd: 0, balanceToken: NaN, balanceUsd: NaN, realizedPnl: 0, unrealizedPnl: NaN, lastTs: 0 }
         m.set(k, s)
       }
       s.txns++
       if (t.kind === 'buy') { s.buys++; s.boughtToken += t.tokenAmt; s.boughtUsd += t.usd ?? 0 }
       else { s.sells++; s.soldToken += t.tokenAmt; s.soldUsd += t.usd ?? 0 }
       if (t.ts > s.lastTs) s.lastTs = t.ts
-      s.realizedPnl = s.soldUsd - s.boughtUsd
+      s.realizedPnl = s.soldUsd - (s.boughtToken > 0 ? s.boughtUsd / s.boughtToken : 0) * s.soldToken
     }
     return m
   }, [data?.traders, txnRows])

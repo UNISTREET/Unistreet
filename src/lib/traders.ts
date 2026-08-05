@@ -5,13 +5,6 @@ const DEAD = '0x000000000000000000000000000000000000dead'
 
 type TransferLike = { transactionHash: string | null; args: { from?: Address; to?: Address; value?: bigint } }
 
-// A routed swap's pool-boundary counterparty is frequently a PASS-THROUGH contract (DEX aggregator,
-// MEV/arb bot, or an alt router) rather than the real trader — so attributing the trade to that
-// immediate counterparty surfaced contracts instead of the wallet that actually traded. Resolve the
-// real trader as the transaction's NET token endpoint: within the tx, the non-infra address that
-// net-RECEIVED the tokens (a buy) or net-SENT them (a sell). Intermediaries receive and forward the
-// same amount so they net to zero and drop out; only the wallet that truly gained/lost the position
-// remains. Zero extra RPC — it reuses the Transfer logs already fetched, grouped by transaction.
 export function makeTraderResolver(logs: TransferLike[], infra: Set<string>) {
   const netByTx = new Map<string, Map<string, bigint>>()
   for (const l of logs) {

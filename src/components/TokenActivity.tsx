@@ -126,10 +126,6 @@ export function TokenActivity({
   const sentinelRef = useRef<HTMLDivElement>(null)
   const scrollRef = useRef<HTMLDivElement>(null)
 
-  // Every trader shown in the table gets a hover card. Prefer the full stats from useTokenMarket (they
-  // include on-chain balance + unrealized PnL) but that set is capped/windowed — so for any trader it
-  // misses (the long tail, or rows from older paginated pages) synthesize stats from the loaded txns:
-  // buys/sells/volume + realized PnL (soldUsd − boughtUsd). Balance-dependent fields stay 0 (shown as —).
   const traderOf = useMemo(() => {
     const m = new Map<string, TraderStat>()
     const full = new Set<string>()
@@ -141,7 +137,7 @@ export function TokenActivity({
     for (const t of txnRows) {
       if (t.kind === 'burn' || !t.trader) continue
       const k = t.trader.toLowerCase()
-      if (full.has(k)) continue // already have complete stats (incl. balance) from useTokenMarket
+      if (full.has(k)) continue
       let s = m.get(k)
       if (!s) {
         s = { address: t.trader, buys: 0, sells: 0, txns: 0, boughtToken: 0, soldToken: 0, boughtUsd: 0, soldUsd: 0, balanceToken: 0, balanceUsd: 0, realizedPnl: 0, unrealizedPnl: 0, lastTs: 0 }
@@ -162,11 +158,8 @@ export function TokenActivity({
   }, [txnRows, filter])
   const txns = useMemo(() => filtered.slice(0, visible), [filtered, visible])
 
-  // Reset the reveal window whenever the trader filter changes.
   useEffect(() => { setVisible(60) }, [filter])
 
-  // Infinite scroll: reveal more already-loaded rows first, and once those run out fetch the next
-  // older block-window from chain — so the table fills in as the user scrolls toward the bottom.
   useEffect(() => {
     if (tab !== 'txns') return
     const el = sentinelRef.current

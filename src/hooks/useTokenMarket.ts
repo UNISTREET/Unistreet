@@ -5,6 +5,7 @@ import { POOL_MANAGER, POSITION_MANAGER, UNIVERSAL_ROUTER, PERMIT2 } from '../co
 import { getAllFactories } from '../config/launchpad'
 import { poolIdFor, poolKeyFor, tokenPriceInPaired } from '../lib/pool'
 import { fetchLogsWindow, withTimeout } from '../lib/logs'
+import { makeTraderResolver } from '../lib/traders'
 
 const swapEvent = {
   type: 'event',
@@ -172,6 +173,7 @@ export function useTokenMarket(
       )
       const venues = new Set([POOL_MANAGER, UNIVERSAL_ROUTER].map((a) => a.toLowerCase()))
       const isZero = (a: string) => a === ZERO || a === DEAD
+      const resolveTrader = makeTraderResolver(transferLogs, infra)
 
       const txns: TxnRow[] = []
       const candidates = new Set<string>()
@@ -190,8 +192,8 @@ export function useTokenMarket(
         const base = { tx: l.transactionHash, block, logIndex, tokenAmt, priceUsd, usd, ts: tsOf(l.blockNumber) }
 
         if (isZero(to)) txns.push({ ...base, kind: 'burn' })
-        else if (venues.has(from) && !infra.has(to)) txns.push({ ...base, kind: 'buy', trader: a.to })
-        else if (venues.has(to) && !infra.has(from)) txns.push({ ...base, kind: 'sell', trader: a.from })
+        else if (venues.has(from) && !infra.has(to)) txns.push({ ...base, kind: 'buy', trader: resolveTrader(l.transactionHash, true) ?? a.to })
+        else if (venues.has(to) && !infra.has(from)) txns.push({ ...base, kind: 'sell', trader: resolveTrader(l.transactionHash, false) ?? a.from })
         // else: mint, factory seed transfer, wallet↔wallet, or infra↔infra — not a trade
       }
 

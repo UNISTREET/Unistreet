@@ -46,7 +46,7 @@ function Change({ v }: { v?: number }) {
   if (v === undefined || v === null || Number.isNaN(v)) return <span className="terminal-chip">—</span>
   const up = v >= 0
   return (
-    <span className={`font-mono text-xs font-semibold ${up ? 'text-up' : 'text-down'}`}>
+    <span className={`whitespace-nowrap font-mono text-xs font-semibold ${up ? 'text-up' : 'text-down'}`}>
       {up ? '▲' : '▼'} {Math.abs(v).toFixed(2)}%
     </span>
   )
@@ -123,7 +123,12 @@ function LaunchesSection() {
                     <div className="w-11 h-11 rounded-full bg-hood-card border border-hood-line flex items-center justify-center text-xs font-bold text-hood-dim shrink-0">{(l.symbol || '?').slice(0, 2)}</div>
                   )}
                   <div className="min-w-0">
-                    <div className="font-bold truncate">{l.symbol || '—'}</div>
+                    <div className="flex min-w-0 items-baseline gap-1.5">
+                      <span className="truncate font-bold">{l.symbol || '—'}</span>
+                      {m?.pairedTicker && (
+                        <span className="shrink-0 font-mono text-[9px] font-semibold tracking-wide text-hood-accent/80">/{m.pairedTicker}</span>
+                      )}
+                    </div>
                     <div className="terminal-chip truncate">{l.name}</div>
                   </div>
                   <div className="ml-auto text-right shrink-0">
@@ -132,7 +137,7 @@ function LaunchesSection() {
                       <Change v={m?.change24h} />
                       <span className="terminal-chip">24h</span>
                     </div>
-                    <div className="terminal-chip mt-0.5">{m?.fdv !== undefined ? `${formatUsd(m.fdv, { compact: true })} fdv` : `/${m?.pairedTicker ?? ''}`}</div>
+                    <div className="terminal-chip mt-0.5">{m?.fdv !== undefined ? `${formatUsd(m.fdv, { compact: true })} fdv` : '— fdv'}</div>
                   </div>
                 </div>
               </Link>
@@ -270,25 +275,27 @@ export default function Discover() {
       </div>
 
       {(gainers.length > 0 || losers.length > 0) && (
-        <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 mb-6">
+        <div className="mb-6 grid grid-cols-1 gap-4 lg:grid-cols-2">
           {[
             { label: 'top gainers · 24h', tone: 'up' as const, items: gainers },
             { label: 'top losers · 24h', tone: 'down' as const, items: losers },
           ].map(({ label, tone, items }) =>
             items.length === 0 ? null : (
-              <div key={label}>
+              <div key={label} className="min-w-0">
                 <div className="terminal-chip mb-2">
                   <span className={tone === 'up' ? 'text-up' : 'text-down'}>{tone === 'up' ? '▲' : '▼'}</span> {label}
                 </div>
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                   {items.map(({ a, ch }) => (
-                    <Link key={a.symbol} to={`/trade/${a.symbol}`} className="panel p-3 flex items-center gap-2.5 hover:shadow-glowSm transition-all">
+                    <Link key={a.symbol} to={`/trade/${a.symbol}`} className="panel flex min-w-0 items-center gap-2.5 p-3 transition-all hover:shadow-glowSm">
                       <TokenLogo a={a} size={32} />
-                      <div className="min-w-0">
-                        <div className="font-bold text-sm truncate">{a.ticker}</div>
+                      <div className="min-w-0 flex-1">
+                        <div className="flex min-w-0 items-center justify-between gap-2">
+                          <div className="truncate text-sm font-bold">{a.ticker}</div>
+                          <Change v={ch} />
+                        </div>
                         <div className="font-mono text-xs text-hood-dim">{formatUsd(d(a.symbol)?.price)}</div>
                       </div>
-                      <div className="ml-auto"><Change v={ch} /></div>
                     </Link>
                   ))}
                 </div>

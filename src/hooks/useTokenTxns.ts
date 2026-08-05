@@ -5,6 +5,7 @@ import { POOL_MANAGER, POSITION_MANAGER, UNIVERSAL_ROUTER, PERMIT2 } from '../co
 import { getAllFactories } from '../config/launchpad'
 import { poolIdFor, poolKeyFor, tokenPriceInPaired } from '../lib/pool'
 import { fetchLogsWindow, withTimeout } from '../lib/logs'
+import { makeTraderResolver } from '../lib/traders'
 import type { TxnRow } from './useTokenMarket'
 
 const swapEvent = {
@@ -110,6 +111,7 @@ export function useTokenTxns(
       const sorted = transferLogs.sort(
         (x, y) => Number(x.blockNumber - y.blockNumber) || Number((x.logIndex ?? 0n) - (y.logIndex ?? 0n)),
       )
+      const resolveTrader = makeTraderResolver(sorted, infra)
       let sawMint = false
       const txns: TxnRow[] = []
       for (const l of sorted) {
@@ -123,8 +125,8 @@ export function useTokenTxns(
         const usd = priceUsd !== undefined ? tokenAmt * priceUsd : undefined
         const base = { tx: l.transactionHash, block, logIndex: Number(l.logIndex ?? 0n), tokenAmt, priceUsd, usd, ts: tsOf(l.blockNumber) }
         if (isZero(to)) txns.push({ ...base, kind: 'burn' })
-        else if (venues.has(fromAddr) && !infra.has(to)) txns.push({ ...base, kind: 'buy', trader: a.to })
-        else if (venues.has(to) && !infra.has(fromAddr)) txns.push({ ...base, kind: 'sell', trader: a.from })
+        else if (venues.has(fromAddr) && !infra.has(to)) txns.push({ ...base, kind: 'buy', trader: resolveTrader(l.transactionHash, true) ?? a.to })
+        else if (venues.has(to) && !infra.has(fromAddr)) txns.push({ ...base, kind: 'sell', trader: resolveTrader(l.transactionHash, false) ?? a.from })
       }
       txns.sort((x, y) => y.block - x.block || y.logIndex - x.logIndex)
       return { txns, fromBlock: Number(from), reachedLaunch: sawMint || from === 0n }

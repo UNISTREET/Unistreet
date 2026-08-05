@@ -11,7 +11,7 @@ import { formatUsd, formatQty } from '../lib/format'
 type Filter = 'all' | 'stock' | 'etf' | 'token'
 type Sort = 'name' | 'price' | 'change' | 'volume'
 type LaunchSort = 'trending' | 'new' | 'mcap'
-const LAUNCH_PAGE_SIZE = 6
+const LAUNCH_PAGE_SIZE = 9
 
 const TOKEN_LOGOS: Record<string, string> = {
   SHIB: '/shib.png',
